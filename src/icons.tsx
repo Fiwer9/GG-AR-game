@@ -73,8 +73,9 @@ export function IconPin(props: IconProps) {
 export function IconCoin(props: IconProps) {
   return (
     <svg {...base(props)}>
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 8.2v7.6M9.6 10.2c.6-.8 1.4-1.2 2.4-1.2 1.6 0 2.6.8 2.6 2s-1 1.8-2.6 1.8-2.6.8-2.6 2 1 2 2.6 2c1 0 1.8-.4 2.4-1.2" />
+      <circle cx="12" cy="12" r="11" fill="#ffae13" stroke="none" />
+      <circle cx="12" cy="12" r="8" fill="#ffcd55" stroke="none" />
+      <path d="M8 17 12 7l4 10M10 14h4" stroke="#985e00" strokeWidth="1.5" />
     </svg>
   )
 }
@@ -99,7 +100,7 @@ export function IconCheck(props: IconProps) {
 export function IconQr(props: IconProps) {
   return (
     <svg {...base(props)}>
-      <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z" />
+      <path strokeWidth="1.4" d="M2 7V2h5m10 0h5v5m0 10v5h-5M7 22H2v-5M6 6h4v4H6zM14 6h4v4h-4zM6 14h4v4H6zM14 14h1v1h-1zm4 0v2m-4 2h2" />
     </svg>
   )
 }

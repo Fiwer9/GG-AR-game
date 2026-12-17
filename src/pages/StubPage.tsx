@@ -1,16 +1,26 @@
 import { Link, useParams } from "react-router-dom"
-import { homeInOffice } from "../data/mock"
+import { formatCoins, homeInOffice, homeAway, homeLeft } from "../data/mock"
+import { useAppState } from "../context"
+import { SectionHead } from "./ShopPage"
 
-export function StubPage({ title, text }: { title: string; text: string }) {
+export function ActivityPage({ notifications = false }: { notifications?: boolean }) {
+  const { transactions, office } = useAppState()
+  const home = office === "in" ? homeInOffice : office === "away" ? homeAway : homeLeft
   return (
     <div className="page">
-      <section className="card stub">
-        <p className="eyebrow">Заглушка</p>
-        <h1>{title}</h1>
-        <p>{text}</p>
-        <Link className="btn btn-red" to="/">
-          На главную
-        </Link>
+      <SectionHead title={notifications ? "Уведомления" : "Моя активность"} subtitle="За текущую сессию" />
+      {!notifications && <section className="card stats">
+        <h2>Сегодня</h2>
+        <div className="stat-grid">
+          {home.activity.map(item => <article key={item.id}><span>{item.label}</span><strong>{item.value}</strong></article>)}
+        </div>
+      </section>}
+      <section className="card ledger">
+        <h2>{notifications ? "События" : "История операций"}</h2>
+        {transactions.length === 0 && <p>{notifications ? "Новых уведомлений нет" : "Здесь появятся начисления и покупки"}</p>}
+        {transactions.map(({ title, amount }, index) => (
+          <p key={transactions.length - index}>{title}<strong>{amount > 0 ? "+" : ""}{formatCoins(amount)}</strong></p>
+        ))}
       </section>
     </div>
   )
@@ -37,8 +47,17 @@ export function ScanPage() {
           <Link className="btn btn-ghost" to="/">
             Закрыть
           </Link>
-          <Link className="btn btn-red" to="/">
-            Готово
+          <Link className="btn btn-red" to="/ar-question">
+            Обычный вопрос
+          </Link>
+          <Link className="btn btn-ghost" to="/ar-blitz">
+            Блиц
+          </Link>
+          <Link className="btn btn-ghost" to="/ar-special">
+            Особый
+          </Link>
+          <Link className="btn btn-ghost" to="/ar-route">
+            Маршрут
           </Link>
         </div>
       </section>

@@ -1,9 +1,10 @@
 import { useRef, useState } from "react"
 import { Link, NavLink } from "react-router-dom"
-import { cosmetics, formatCoins, profileStats, purchases, user, type Cosmetic } from "../data/mock"
+import { cosmetics, formatCoins, profileStats, user, type Cosmetic } from "../data/mock"
+import { SectionHead } from "./ShopPage"
 import { Avatar } from "../components/Layout"
 import {
-  IconBell,
+
   IconBook,
   IconCamera,
   IconCap,
@@ -17,7 +18,7 @@ import {
   IconShirt,
   IconStar,
 } from "../icons"
-import { useAppState } from "../state"
+import { useAppState } from "../context"
 
 const itemIcons = {
   cap: IconCap,
@@ -31,37 +32,23 @@ const itemIcons = {
 }
 
 export function ProfilePage({ tab }: { tab: "purchases" | "customize" }) {
-  const { photoUrl, setPhotoUrl, equippedId, equip, equippedTitle } = useAppState()
+  const { photoUrl, setPhotoUrl, equippedId, equip, balance, purchases, ownedIds } = useAppState()
+  const [period, setPeriod] = useState(0)
   const [photoOpen, setPhotoOpen] = useState(false)
 
   return (
     <div className="page profile-page">
-      <header className="profile-top">
-        <div>
-          <h1>Профиль</h1>
-          <p>Личная информация, баланс и награды</p>
-        </div>
-        <div className="profile-tools">
-          <span className={user.inOffice ? "office-pill on" : "office-pill"}>
-            {user.inOffice ? "В офисе" : "Не в офисе"}
-          </span>
-          <span className="coin-pill">
-            <IconCoin /> {formatCoins(user.coins)}
-          </span>
-          <Link className="icon-btn" to="/notifications" aria-label="Уведомления">
-            <IconBell />
-          </Link>
-        </div>
-      </header>
+      <SectionHead title="Профиль" subtitle="Личная информация, баланс и награды" />
 
       <div className="profile-hero">
-        <section className="card identity">
-          <span className="avatar-wrap">
-            <Avatar photoUrl={photoUrl} size="lg" />
+        <section className="card identity" style={equippedId === "dawn" ? {backgroundImage: "url(/shop/sunrise.png)", backgroundSize:"cover"} : undefined}>
+          <button type="button" className="avatar-wrap" aria-label="Изменить фото" onClick={() => setPhotoOpen(true)}>
+            <Avatar photoUrl={photoUrl ?? (tab === "customize" || equippedId !== "cat" ? "/design/" + (equippedId === "second" ? "second" : "cat") + ".png" : null)} size="lg" />
+            {equippedId === "frame" && <img className="avatar-frame" src="/design/frame.png" alt="" />}
             <span className="avatar-cam">
               <IconCamera />
             </span>
-          </span>
+          </button>
           <div>
             <h2>{user.fullName}</h2>
             <p>
@@ -69,50 +56,31 @@ export function ProfilePage({ tab }: { tab: "purchases" | "customize" }) {
             </p>
             <p>{user.office}</p>
           </div>
-          <button className="btn btn-ghost" type="button" onClick={() => setPhotoOpen(true)}>
-            <IconCamera /> Изменить фото
-          </button>
+
+          <Link className="btn btn-ghost edit-look" to="/my-avatar"><IconPalette /> Изменить аватар</Link>
         </section>
         <section className="balance-card">
           <span>Доступный баланс</span>
           <strong>
-            <IconCoin /> {formatCoins(user.coins)}
+            <IconCoin /> {formatCoins(balance)}
           </strong>
           <em>Альфа-коинов · {user.coinsUpdated}</em>
+          <Link className="history-link" to="/activity">→ История операций</Link>
         </section>
       </div>
-
-      <section className="card stats">
-        <header className="card-head split">
-          <h2>Статистика</h2>
-          <p>{profileStats.period}</p>
-        </header>
-        <div className="stat-grid">
-          {profileStats.items.map((item) => (
-            <article key={item.label}>
-              <span>{item.label}</span>
-              <strong>
-                {item.coin ? <IconCoin /> : null}
-                {item.value}
-              </strong>
-              <em>{item.note}</em>
-            </article>
-          ))}
-        </div>
-      </section>
 
       <section className="card inventory">
         <h2>Инвентарь</h2>
         <div className="tabs" role="tablist">
-          <NavLink to="/profile" end className={({ isActive }) => (isActive ? "tab-btn active" : "tab-btn")} role="tab">
-            Мои покупки · {purchases.length}
+          <NavLink to="/profile" end className={({ isActive }) => (isActive ? "tab-btn active" : "tab-btn")} role="tab" aria-selected={tab === "purchases"}>
+            Мои призы · {purchases.length}
           </NavLink>
           <NavLink
             to="/profile-customization"
             className={({ isActive }) => (isActive ? "tab-btn active" : "tab-btn")}
-            role="tab"
+            role="tab" aria-selected={tab === "customize"}
           >
-            Кастомизация · {cosmetics.length}
+            Кастомизация · {cosmetics.length - 1}
           </NavLink>
         </div>
 
@@ -122,9 +90,9 @@ export function ProfilePage({ tab }: { tab: "purchases" | "customize" }) {
               const Icon = itemIcons[item.icon]
               return (
                 <article key={item.id} className="purchase">
-                  <span className={`swatch ${item.tone}`}>
-                    <Icon />
-                  </span>
+                  {["hoodie","mug","tickets","book"].includes(item.id)
+                    ? <img src={"/design/" + item.id + ".png"} alt="" />
+                    : <span className={`swatch ${item.tone}`}><Icon /></span>}
                   <div>
                     <strong>{item.title}</strong>
                     <p>{item.received}</p>
@@ -136,23 +104,43 @@ export function ProfilePage({ tab }: { tab: "purchases" | "customize" }) {
           </div>
         ) : (
           <div className="cosmetic-grid">
-            <article className="character">
-              <span className="swatch pink character-face">
-                {photoUrl ? <img src={photoUrl} alt="" /> : <b>{user.initials}</b>}
-              </span>
-              <strong>Мой персонаж</strong>
-              <p>Применено: {equippedTitle}</p>
-            </article>
+
             {cosmetics.map((item) => (
               <CosmeticCard
                 key={item.id}
                 item={item}
                 equipped={item.id === equippedId}
+                owned={ownedIds.includes(item.id)}
                 onEquip={() => equip(item.id)}
               />
             ))}
           </div>
         )}
+      </section>
+
+      <section className="card stats">
+        <header className="card-head split">
+          <h2>Статистика</h2>
+          <div className="period-switch" role="group" aria-label="Период статистики">
+            {["Неделя", "Месяц", "Всё время"].map((label, index) => (
+              <button key={label} type="button" aria-pressed={period === index}
+                className={period === index ? "on" : ""} onClick={() => setPeriod(index)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </header>
+        <div className="stat-grid">
+          {profileStats.map((item) => (
+            <article key={item.label}>
+              <span>{item.label}</span>
+              <strong>
+                {item.coin ? <IconCoin /> : null}
+                {item.values[period]}
+              </strong>
+            </article>
+          ))}
+        </div>
       </section>
 
       {photoOpen ? (
@@ -169,20 +157,19 @@ export function ProfilePage({ tab }: { tab: "purchases" | "customize" }) {
 function CosmeticCard({
   item,
   equipped,
+  owned,
   onEquip,
 }: {
   item: Cosmetic
   equipped: boolean
+  owned: boolean
   onEquip: () => void
 }) {
-  const Icon = itemIcons[item.icon]
   return (
     <article className={equipped ? "cosmetic selected" : "cosmetic"}>
-      <span className={`swatch ${item.tone}`}>
-        <Icon />
-      </span>
+      <img src={"/design/" + item.id + ".png"} alt="" />
       <strong>{item.title}</strong>
-      {item.owned ? (
+      {owned ? (
         equipped ? (
           <button className="btn btn-soft" type="button" disabled>
             <IconCheck /> Применено

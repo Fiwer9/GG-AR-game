@@ -1,6 +1,9 @@
+import { useEffect } from "react"
+import { SectionHead } from "./ShopPage"
 import { Link } from "react-router-dom"
-import type { GamePoint, HomeSnapshot } from "../data/mock"
-import { formatCoins } from "../data/mock"
+import type { GamePoint, HomeSnapshot, OfficeStatus } from "../data/mock"
+import { achievementOffers, formatCoins } from "../data/mock"
+import { useAppState } from "../context"
 import {
   IconBook,
   IconCalendar,
@@ -24,48 +27,60 @@ const pointIcons = {
   gym: IconDrop,
 }
 
-export function HomePage({ data }: { data: HomeSnapshot }) {
-  const progress = data.goal ? Math.round((data.goal.saved / data.goal.price) * 100) : 0
+export function HomePage({ data, office }: { data: HomeSnapshot; office: OfficeStatus }) {
+  const { balance, goal, setOffice } = useAppState()
+  useEffect(() => {
+    setOffice(office)
+  }, [office, setOffice])
+
+  const shownGoal = office !== "in" ? null : goal
+  const parking = shownGoal?.title === "Парковочное место"
+  const offer = achievementOffers.find(item => item.title === shownGoal?.title)
+  const progress = offer ? Math.round(100 * offer.progress / offer.total) : shownGoal && shownGoal.price > 0 ? Math.min(100, Math.round((balance / shownGoal.price) * 100)) : 0
 
   return (
     <div className="page home-page">
-      <p className="page-date">{data.dateLabel}</p>
+      <SectionHead title="Главная" subtitle={data.dateLabel} />
       <div className="home-top">
         <section className="hero">
           <div>
             <p>{data.greeting}</p>
-            <h1>{data.name}</h1>
-            <p className="hero-lead">{data.lead}</p>
+            <h2>{data.name}</h2>
           </div>
+          <Link className="hero-qr" to="/scan/coffee"><IconQr />Сканировать QR</Link>
           <div className="hero-balance">
             <span>Ваш баланс</span>
             <strong>
               <IconCoin />
-              {formatCoins(data.balance)}
+              {formatCoins(balance)}
             </strong>
             <em>Альфа-коинов</em>
           </div>
         </section>
         <section className={data.visit.ok ? "visit visit-ok" : "visit"}>
-          <div className={data.visit.ok ? "visit-icon ok" : "visit-icon"}>
-            {data.visit.ok ? <IconCheck /> : <IconCalendar />}
+          <header className="card-head split">
+            <h2>Посещение офиса</h2>
+            <details className="visit-menu">
+              <summary className={"status-" + office}>{office === "in" ? "● Отлично" : office === "away" ? "● Не отмечено" : "● Вне офиса"}</summary>
+              <nav onClick={event => event.currentTarget.closest("details")?.removeAttribute("open")}>
+                <Link to="/">В офисе</Link>
+                <Link to="/main-not-in-office">Не в офисе</Link>
+                <Link to="/main-leaved-office">Вышли из офиса</Link>
+              </nav>
+            </details>
+          </header>
+          <div className="visit-body">
+            <span className={data.visit.ok ? "visit-icon ok" : "visit-icon"}>{data.visit.ok ? <IconCheck /> : <IconCalendar />}</span>
+            <div><strong>{data.visit.title}</strong><p>{data.visit.when}</p></div>
           </div>
-          <div>
-            <h2>{data.visit.title}</h2>
-            <p>{data.visit.when}</p>
-            <p className="visit-note">
-              <IconInfo />
-              {data.visit.note}
-            </p>
-          </div>
+          <p className="visit-note">{!data.visit.ok && <IconInfo />}{data.visit.note}</p>
         </section>
       </div>
 
       <div className="home-grid">
         <section className="card">
           <header className="card-head">
-            <h2>{data.pointsTitle}</h2>
-            <p>{data.pointsHint}</p>
+            <h2>Игровые точки <small>· 4 в офисе</small></h2>
           </header>
           <ul className="points">
             {data.points.map((point) => (
@@ -78,31 +93,33 @@ export function HomePage({ data }: { data: HomeSnapshot }) {
           <section className="card">
             <header className="card-head split">
               <h2>Моя цель</h2>
-              {data.goal ? (
-                <Link to="/shop">Изменить ›</Link>
+              {shownGoal ? (
+                <Link to="/shop-achievements">Изменить ›</Link>
               ) : null}
             </header>
-            {data.goal ? (
+            {shownGoal ? (
               <div className="goal">
                 <div className="goal-icon">
-                  <IconHeadphones />
+                  {parking ? <img src="/design/parking.png" alt="" /> : <IconHeadphones />}
                 </div>
                 <div>
-                  <strong>{data.goal.title}</strong>
+                  <strong>{shownGoal.title}</strong>
                   <span>
-                    <IconCoin /> {formatCoins(data.goal.price)}
+                    <IconCoin /> {formatCoins(shownGoal.price)}
                   </span>
                 </div>
                 <div className="progress-meta">
                   <span>
-                    {formatCoins(data.goal.saved)} из {formatCoins(data.goal.price)}
+                    {parking ? "Посетить офис: 37 из 60 раз" : offer?.condition ?? "Накоплено коинов"}
                   </span>
                   <span>{progress}%</span>
                 </div>
                 <div className="progress" aria-hidden="true">
                   <span style={{ width: `${progress}%` }} />
                 </div>
-                <p>{data.goal.hint}</p>
+                <p>
+                  Накоплено {formatCoins(balance)} из {formatCoins(shownGoal.price)} Альфа-коинов
+                </p>
               </div>
             ) : (
               <div className="goal goal-empty">
@@ -111,7 +128,7 @@ export function HomePage({ data }: { data: HomeSnapshot }) {
                 </div>
                 <strong>Цель ещё не выбрана</strong>
                 <p>Выберите награду в магазине — мы покажем, сколько осталось накопить</p>
-                <Link className="btn btn-red" to="/shop">
+                <Link className="btn btn-red" to="/shop-achievements">
                   Выбрать награду
                 </Link>
               </div>
@@ -161,15 +178,10 @@ function PointRow({ point }: { point: GamePoint }) {
           {point.place}
         </p>
       </div>
-      <div className="reward">
-        <span>Награда</span>
-        <strong>
-          <IconCoin />+{point.reward}
-        </strong>
-      </div>
+      {point.status === "available" && <div className="quest">Текстовый квест <em>● Доступна</em></div>}
       {point.status === "available" ? (
-        <Link className="btn btn-red" to={`/scan/${point.id}`}>
-          <IconQr /> Сканировать QR
+        <Link className="btn btn-red" to={point.id === "coffee" ? "/ar-question" : `/scan/${point.id}`}>
+          <span className="desktop-action">Можно выполнить</span><span className="phone-action"><IconQr />{point.id === "coffee" ? "Пройти AR-демо" : "Сканировать QR"}</span>
         </Link>
       ) : (
         <button className="btn btn-muted" type="button" disabled>
