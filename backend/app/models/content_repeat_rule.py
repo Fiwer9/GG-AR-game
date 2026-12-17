@@ -1,6 +1,6 @@
 from sqlalchemy import Integer, ForeignKey, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class ContentRepeatRule(Base):
     __tablename__ = "content_repeat_rules"

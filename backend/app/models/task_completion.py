@@ -3,7 +3,7 @@ from typing import Any
 from sqlalchemy import String, Integer, DateTime, ForeignKey, CheckConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class TaskCompletion(Base):
     __tablename__ = "task_completions"

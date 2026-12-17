@@ -3,7 +3,7 @@ from typing import Any
 from sqlalchemy import String, DateTime, ForeignKey, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class ActivityEvent(Base):
     __tablename__ = "activity_events"

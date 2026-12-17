@@ -1,7 +1,7 @@
 from datetime import datetime
 from sqlalchemy import BigInteger, DateTime, ForeignKey, CheckConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class Wallet(Base):
     __tablename__ = "wallets"

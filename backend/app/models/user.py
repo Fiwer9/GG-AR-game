@@ -1,7 +1,9 @@
+from sqlalchemy import JSON
 from datetime import datetime
 from sqlalchemy import String, Boolean, DateTime, ForeignKey, func, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
+
 
 class User(Base):
     __tablename__ = "users"
@@ -21,3 +23,11 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    avatar: Mapped[dict | None] = mapped_column(JSON)
+    reminders: Mapped[dict | None] = mapped_column(JSON)
+    temporary_used: Mapped[bool] = mapped_column(server_default="false")
+    temporary_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reset_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    reset_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    token_version: Mapped[int] = mapped_column(server_default="0")

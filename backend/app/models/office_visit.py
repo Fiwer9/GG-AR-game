@@ -1,13 +1,13 @@
 from datetime import datetime
 from sqlalchemy import String, DateTime, ForeignKey, CheckConstraint, Index, text, func
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class OfficeVisit(Base):
     __tablename__ = "office_visits"
     __table_args__ = (
         CheckConstraint("detection_method IN ('qr', 'admin', 'geolocation', 'other')", name="ck_office_visits_detection_method"),
-        CheckConstraint("status IN ('open', 'closed', 'corrected')", name="ck_office_visits_status"),
+        CheckConstraint("status IN ('open', 'closed', 'corrected', 'missing_exit')", name="ck_office_visits_status"),
         CheckConstraint("check_out_at IS NULL OR check_out_at >= check_in_at", name="ck_office_visits_dates"),
         Index("uq_office_visit_open_per_user", "user_id", unique=True, postgresql_where=text("check_out_at IS NULL AND status = 'open'")),
     )

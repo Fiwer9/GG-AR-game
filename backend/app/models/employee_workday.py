@@ -1,7 +1,7 @@
 from datetime import date, time, datetime
 from sqlalchemy import String, Boolean, Date, Time, DateTime, Text, ForeignKey, UniqueConstraint, CheckConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class EmployeeWorkday(Base):
     __tablename__ = "employee_workdays"

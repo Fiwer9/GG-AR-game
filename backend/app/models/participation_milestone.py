@@ -1,6 +1,6 @@
 from sqlalchemy import String, Integer, Boolean, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class ParticipationMilestone(Base):
     __tablename__ = "participation_milestones"

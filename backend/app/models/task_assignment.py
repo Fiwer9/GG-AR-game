@@ -1,7 +1,7 @@
 from datetime import datetime
 from sqlalchemy import String, DateTime, ForeignKey, CheckConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class TaskAssignment(Base):
     __tablename__ = "task_assignments"

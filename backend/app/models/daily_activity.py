@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from sqlalchemy import Date, Integer, BigInteger, DateTime, ForeignKey, UniqueConstraint, CheckConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class DailyActivity(Base):
     __tablename__ = "daily_activity"

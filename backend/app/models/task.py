@@ -1,7 +1,8 @@
+from sqlalchemy import JSON
 from datetime import datetime
 from sqlalchemy import String, Text, Boolean, Integer, DateTime, CheckConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class Task(Base):
     __tablename__ = "tasks"
@@ -17,3 +18,6 @@ class Task(Base):
     reward_coins: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    lifecycle: Mapped[str] = mapped_column(String(16), server_default="published")
+    presentation: Mapped[dict | None] = mapped_column(JSON)

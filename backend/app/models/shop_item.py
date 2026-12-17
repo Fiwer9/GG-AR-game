@@ -1,7 +1,7 @@
 from datetime import datetime
 from sqlalchemy import String, Text, BigInteger, Boolean, DateTime, func, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class ShopItem(Base):
     __tablename__ = "shop_items"

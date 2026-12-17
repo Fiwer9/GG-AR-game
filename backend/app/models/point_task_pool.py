@@ -1,6 +1,6 @@
 from sqlalchemy import Boolean, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
 
 class PointTaskPool(Base):
     __tablename__ = "point_task_pool"
