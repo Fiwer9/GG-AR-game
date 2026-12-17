@@ -9,7 +9,7 @@ from alembic import context
 # access to the values within the .ini file in use.
 config = context.config
 
-from backend.app.core.config import settings
+from app.core.config import settings
 
 config.set_main_option(
     "sqlalchemy.url",
@@ -26,7 +26,8 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
-from backend.app.infrastructure.database.base import Base
+from app.infrastructure.database.base import Base
+import app.models  # noqa: F401  регистрирует все таблицы в Base.metadata
 
 target_metadata = Base.metadata
 
