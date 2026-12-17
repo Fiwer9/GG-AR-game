@@ -1,0 +1,333 @@
+GG-AR-game — журнал изменений (доработка модулей MVP по «Единому техническому документу», v3)
+Дата: 2026-11-11
+
+======================================================================
+0. ГЛАВНОЕ
+======================================================================
+* Структура таблиц БД НЕ менялась: новых миграций нет, существующие миграции
+  не редактировались, в ORM-моделях не изменены ни колонки, ни типы,
+  ни ограничения, ни индексы. Проверено: после `alembic upgrade head`
+  команда `alembic check` не находит расхождений, кроме одного, которое
+  было и до доработки (см. п. 5).
+* Реализованы все маршруты из Приложения A ТЗ, а также check-out,
+  PATCH /me, служебный admin-маршрут с QR-кодами офисов и /health.
+* Добавлены 19 интеграционных тестов (pytest + PostgreSQL), все проходят.
+
+======================================================================
+1. ИЗМЕНЕНИЯ В СУЩЕСТВУЮЩИХ ФАЙЛАХ
+======================================================================
+
+1.1. backend/app/models/*.py — 23 файла:
+     activity_event, coin_transaction, content_repeat_rule, daily_activity,
+     department, employee_workday, game_point, office, office_visit,
+     participation_milestone, point_task_pool, question, question_option,
+     shop_item, shop_purchase, task, task_assignment, task_completion,
+     user_department_history, user_inventory, user_milestone_reward,
+     wallet, web_session
+     Что: только строка импорта
+          `from backend.app.infrastructure.database.base import Base`
+          -> `from app.infrastructure.database.base import Base`.
+     Зачем: в проекте одновременно использовались пакеты `backend.app.*`
+          и `app.*` (main.py, user.py, роутеры — `app.*`). Python загружал
+          модуль base.py дважды, получалось два разных Base и две разные
+          metadata: User оказывался в одной, остальные таблицы — в другой,
+          внешние ключи на users не находились. Теперь везде `app.*`,
+          запуск — из каталога backend/.
+     Описание таблиц не менялось. user.py не трогался (там уже было `app.*`).
+
+1.2. backend/app/models/__init__.py
+     Было: из 25 имён в __all__ импортировался только EmployeeWorkday
+          (через `backend.app`).
+     Стало: импортируются Base и все 24 модели, __all__ не изменён.
+     Зачем: регистрация всех таблиц в Base.metadata, работа
+          `from app.models import ...` и autogenerate в Alembic.
+
+1.3. backend/app/infrastructure/database/session.py
+     Что: `from backend.app.core.config import settings`
+          -> `from app.core.config import settings`. Остальное без изменений.
+
+1.4. backend/migrations/env.py
+     Что: импорты `backend.app.*` -> `app.*`; добавлен `import app.models`.
+     Зачем: единый путь пакета (см. 1.1). Раньше в env.py импортировался
+          только Base без моделей, поэтому autogenerate видел пустую metadata.
+
+1.5. backend/app/core/config.py
+     Добавлены настройки (у всех, кроме jwt_secret_key, есть значения по умолчанию):
+       jwt_secret_key (обязательная), jwt_algorithm="HS256",
+       access_token_expire_minutes=60, qr_secret_key=None,
+       business_timezone="Europe/Moscow", allowed_email_domains="",
+       rate_limit_enabled=True; свойства allowed_domains, qr_secret.
+     database_url и model_config не изменены.
+
+1.6. backend/app/core/security.py
+     Было: SECRET_KEY = os.getenv("JWT_SECRET_KEY"), иначе RuntimeError.
+     Стало: секрет, алгоритм и срок жизни токена берутся из settings
+          (config.py). Функции hash_password, verify_password,
+          create_access_token, decode_access_token не изменены.
+     Зачем: pydantic-settings читает .env, но не заполняет os.environ,
+          поэтому при запуске с .env приложение падало с RuntimeError.
+
+1.7. backend/.env
+     Добавлена строка JWT_SECRET_KEY=change-me-dev-secret-please-use-32-bytes-min
+     (значение только для разработки; в проде обязательно заменить).
+     DATABASE_URL не изменён.
+
+1.8. backend/app/api/v1/router.py
+     Подключены новые роутеры: auth, users(/me), wallet, office_visits, game,
+     shop, fortune_wheel, admin. Роутер attendance оставлен как был.
+
+1.9. backend/app/main.py
+     Добавлены register_exception_handlers(app) (единый формат ошибок)
+     и GET /health. Создание app и подключение /api/v1 не изменены.
+
+1.10. backend/app/schemas/user.py
+     Классы UserResponse и UserUpdate не изменены. Добавлены схемы ответа:
+     DepartmentBrief, EquippedItem, WalletBrief, ProfileResponse,
+     MilestoneRewardView, StatisticsResponse; добавлен импорт datetime.
+
+Не изменялись: schemas/auth.py, schemas/attendance.py,
+services/mock_attendance.py, endpoints/attendance/router.py, alembic.ini,
+.gitignore, файлы миграций, .venv, .idea, .git.
+
+======================================================================
+2. НОВЫЕ ФАЙЛЫ
+======================================================================
+backend/app/core/
+  dependencies.py   get_db, get_current_user (JWT Bearer), require_roles,
+                    rate_limited, параметры пагинации Limit/Offset
+  errors.py         AppError и обработчики; формат
+                    {"error":{"code","message","details"}}; бизнес-коды из Приложения B
+  rate_limit.py     in-memory ограничение частоты (login, register, QR scan, complete, spin)
+  game_config.py    вся экономика: награды, лимит 60, повторы, юбилеи, слоты,
+                    цены/лимиты/призы колеса
+backend/app/utils/time.py          часовые пояса, границы дня
+backend/app/services/
+  locks.py                 блокировка строки пользователя (SELECT ... FOR UPDATE)
+  coin_service.py          атомарные начисление/списание, идемпотентность, дневной лимит
+  daily_activity_service.py upsert-счётчики daily_activity
+  auth_service.py          регистрация (+ создание кошелька), логин, refresh
+  qr_service.py            подписанные входные QR-коды офисов (HMAC)
+  attendance_service.py    check-in/check-out, дни участия, юбилейные бонусы
+  game_service.py          игровые точки, назначение, вопрос/блиц/маршрут, повторы
+  shop_service.py          каталог, покупка, инвентарь, экипировка
+  fortune_wheel_service.py состояние и вращение колеса
+  user_service.py          профиль /me и статистика
+backend/app/schemas/  common.py, office.py, wallet.py, game.py, shop.py, fortune_wheel.py
+backend/app/api/v1/endpoints/
+  auth.py, users.py, wallet.py, office_visits.py, game.py, shop.py,
+  fortune_wheel.py, admin.py
+backend/scripts/seed.py   идемпотентные демо-данные (python -m scripts.seed)
+backend/tests/            conftest.py, factories.py, test_auth.py, test_attendance.py,
+                          test_game.py, test_shop_wheel.py
+backend/requirements.txt, backend/.env.example, backend/Dockerfile,
+backend/.dockerignore, docker-compose.yml, README.md, CHANGES.txt
+
+======================================================================
+3. API (префикс /api/v1)
+======================================================================
+POST  /auth/register            201, сразу возвращает access-токен
+POST  /auth/login
+POST  /auth/refresh             новый токен по действующему
+GET   /me        PATCH /me
+GET   /me/statistics
+GET   /me/wallet
+GET   /me/coin-transactions     ?limit&offset, от новых к старым
+POST  /office-visits/check-in   {"qr_code": "..."}
+POST  /office-visits/check-out  (новый — закрытие визита)
+GET   /me/office-visits
+GET   /game/today
+POST  /game-points/scan         {"qr_code": "..."}
+GET   /game/assignments/{id}
+POST  /game/assignments/{id}/complete  {"answers":[{"question_id","option_id"}]}
+POST  /game-routes/{id}/scan    {"qr_code": "..."}
+GET   /me/game-activity
+GET   /shop/items               ?category
+POST  /shop/purchases           {"shop_item_id"}, заголовок Idempotency-Key необязателен
+GET   /me/inventory
+PATCH /me/inventory/{id}        {"is_equipped": true|false}
+GET   /fortune-wheel/state
+POST  /fortune-wheel/spins      {"request_id"} или заголовок Idempotency-Key
+GET   /admin/offices/entry-qr-codes   (только role=admin)
+POST  /attendance/check         (существовал, не менялся)
+
+======================================================================
+4. РЕШЕНИЯ MVP ПО СПОРНЫМ МОМЕНТАМ (раздел 15 ТЗ)
+======================================================================
+Сущности ТЗ, для которых в схеме нет таблиц, реализованы поверх существующих:
+* OfficeQR -> подписанная строка GGAR-OFFICE-<office_id>-<HMAC(20 hex)>.
+  Перебором не подобрать; ротация — сменой QR_SECRET_KEY. Отдельной таблицы нет.
+* RouteProgress и состояние задания -> JSONB task_completions.answers
+  (game_point_id, зафиксированный порядок вариантов, прогресс маршрута,
+  ответы, начисленные коины). TaskCompletion создаётся при назначении.
+* Маршрут -> Task(task_type='route') + записи point_task_pool; порядок
+  шагов = порядок point_task_pool.id. Старт — только с первой точки, этот
+  скан считается шагом 1.
+* FortuneWheelSpin -> activity_events (event_type='fortune_wheel_spin',
+  metadata: request_id, номер, цена, приз) + coin_transactions.
+* Конфигурация колеса/наград -> app/core/game_config.py.
+
+Правила:
+* Регистрация открытая; email без подтверждения; ограничение доменов
+  через ALLOWED_EMAIL_DOMAINS (по умолчанию пусто — любой домен).
+  Новый пользователь получает role=employee и кошелёк с балансом 0.
+* JWT: только access-токен на 60 мин; /auth/refresh выдаёт новый по
+  действующему токену; logout/revoke и сброс пароля не реализованы.
+* Роли: проверка ролей есть (require_roles); manager-функции не реализованы,
+  их права в ТЗ не определены.
+* Check-out: явное действие пользователя (POST /office-visits/check-out).
+  Открытый визит за прошлый день автоматически закрывается в конце того дня.
+  При check-in в другой офис в тот же день открытый визит закрывается
+  автоматически. Повторный check-in в тот же офис при открытом визите -> 409
+  OFFICE_VISIT_ALREADY_OPEN.
+* Часовые пояса: день участия — по часовому поясу офиса; остальные дневные
+  правила (лимит 60, бонус первого действия, срок задания, сброс колеса) —
+  по BUSINESS_TIMEZONE (по умолчанию Europe/Moscow).
+* Дневной лимит 60: если награда превышает остаток, начисляется остаток
+  (частичное начисление). Юбилейные бонусы и выигрыши колеса в лимит не входят.
+* Бонус +5 «первое успешное игровое действие дня» = первое задание с
+  ненулевой наградой (правильный ответ) или первый пройденный шаг маршрута.
+  Check-in в офис игровым действием не считается. Бонус входит в лимит 60.
+* Задание действует до конца текущего дня; незавершённый маршрут после
+  полуночи не продолжается (статус expired).
+* Повторы: вопрос/блиц — 30 дней, маршрут — 7 дней с момента назначения;
+  если для задания есть строка content_repeat_rules, используются её
+  cooldown_seconds и max_completions_per_day.
+* Неправильный ответ: задание завершается без награды (completion.status=failed),
+  повторно пройти его нельзя.
+* Скан точки, которая является следующим шагом активного маршрута,
+  засчитывается как шаг маршрута (то же, что /game-routes/{id}/scan).
+* Для игры check-in в офис не требуется.
+* Магазин: слот персонализации = shop_items.category. Экипировать можно только
+  предметы из 6 слотов ТЗ. Бесплатный предмет (price=0) попадает в инвентарь
+  без записи shop_purchases (схема требует transaction_id, а транзакция с
+  amount=0 запрещена CHECK-ограничением).
+* Колесо: 1 бесплатное вращение в день, далее 20, 30, 40… (+10); не более
+  10 вращений в день; призы — коины или «пусто», веса в game_config.py;
+  нахождение в офисе не требуется.
+* game_time_seconds в /me/statistics = null: в ТЗ не определено, что это
+  (ТЗ допускает null). Дополнительно отдаётся office_time_seconds — сумма
+  длительностей закрытых визитов.
+* avatar_url в профиле = изображение экипированного предмета слота
+  avatar_frame (поля аватара в users нет).
+* Конкурентность: все изменяющие операции пользователя сериализуются блокировкой
+  строки users (FOR UPDATE), кошелёк блокируется отдельно; повторная выдача
+  наград дополнительно исключена уникальным coin_transactions.idempotency_key.
+* Rate limit хранится в памяти процесса; при нескольких воркерах нужен Redis
+  или ограничение на прокси.
+
+======================================================================
+5. ЗАМЕЧАНИЯ (НЕ ИСПРАВЛЯЛОСЬ — ЗАТРАГИВАЕТ СХЕМУ)
+======================================================================
+* users.password_hash: в модели nullable=False, в миграции b22c52a6659e —
+  nullable=True. `alembic check` показывает это расхождение. Код считает
+  пользователя без пароля не способным войти.
+* В миграции bbee6fea71e2 в downgrade() у drop_constraint имя None —
+  откат этой миграции завершится ошибкой (предупреждение Alembic в файле).
+* .venv из архива (Windows) не содержит pytest и httpx — установите
+  их через requirements.txt.
+
+
+######################################################################
+ВЕРСИЯ 2 — АДМИНИСТРАТИВНАЯ ЧАСТЬ ПО ТЗ v4
+Дата: 2026-11-11
+######################################################################
+
+======================================================================
+0. ГЛАВНОЕ
+======================================================================
+* Структура таблиц БД по-прежнему НЕ менялась: новых миграций нет,
+  каталог app/models/ не изменён. `alembic check` показывает только
+  прежнее расхождение users.password_hash (см. раздел 5 выше).
+* Добавлено административное API /api/v1/admin/* (только role=admin) и
+  кабинет руководителя /api/v1/manager/* (manager, admin).
+* Тех. документ обновлён до версии 4: docs/GG_AR_game_Единый_технический_документ_v4.docx.
+* Тесты: 29 (было 19), все проходят на PostgreSQL.
+
+======================================================================
+1. ИЗМЕНЕНИЯ В СУЩЕСТВУЮЩИХ ФАЙЛАХ
+======================================================================
+1.1. backend/app/api/v1/endpoints/admin.py — УДАЛЁН, заменён пакетом
+     endpoints/admin/ (маршрут GET /admin/offices/entry-qr-codes сохранён).
+1.2. backend/app/api/v1/router.py — подключены admin (пакет) и manager.
+1.3. backend/app/api/v1/endpoints/office_visits.py — check-out принимает
+     необязательный {"qr_code"} (QR выхода офиса).
+1.4. backend/app/api/v1/endpoints/wallet.py — дневной лимит берётся из настроек.
+1.5. backend/app/core/config.py — новая настройка self_registration_enabled
+     (по умолчанию false: по ТЗ v4 пользователей создаёт администратор).
+1.6. backend/app/core/dependencies.py — зависимости AdminUser, ManagerUser.
+1.7. backend/app/core/game_config.py — константы колеса (WheelConfig) удалены:
+     параметры колеса перенесены в изменяемые настройки (settings_service);
+     добавлен SOURCE_ADMIN_ADJUSTMENT. Остальные значения — по умолчанию.
+1.8. backend/app/utils/time.py — функция daterange.
+1.9. backend/app/schemas/office.py — CheckOutRequest.
+     backend/app/schemas/user.py — поля статистики колеса в StatisticsResponse.
+     backend/app/schemas/fortune_wheel.py — состояние колеса по ТЗ v4
+     (max_spins_per_day, price_scale, requires_office_presence, in_office),
+     shop_item_id приза, delivery_status вращения.
+1.10. backend/app/services/qr_service.py — QR выхода офиса
+     (GGAR-OFFICE-EXIT-<id>-<HMAC>) и генерация QR игровых точек.
+1.11. backend/app/services/auth_service.py — регистрация проверяет настройку
+     self_registration_enabled (403 REGISTRATION_DISABLED).
+1.12. backend/app/services/coin_service.py — лимит из настроек; adjust() —
+     ручная корректировка администратором (transaction_type='adjustment').
+1.13. backend/app/services/attendance_service.py — check-out по QR выхода;
+     award_milestones стала публичной (используется при ручном визите).
+1.14. backend/app/services/game_service.py — награды и периоды неповтора из
+     настроек администратора; tasks.reward_coins > 0 переопределяет награду
+     задания; тип 'other' (специальное задание) участвует в игре.
+1.15. backend/app/services/fortune_wheel_service.py — правила ТЗ v4: только при
+     открытом визите в офис сегодня, ≤ 5 попыток в день, все попытки платные
+     (10/20/40/70/100), призы coins/shop_item/physical/nothing с весом и
+     лимитом количества (total/year), статус выдачи реальных призов,
+     set_delivery_status, user_summary для статистики.
+1.16. backend/app/services/user_service.py — статистика колеса, лимит из настроек.
+1.17. backend/requirements.txt — добавлен segno (генерация QR SVG/PNG).
+1.18. backend/tests/conftest.py — SELF_REGISTRATION_ENABLED=true для тестов,
+     хелперы make_user/login, фикстура admin.
+     backend/tests/test_shop_wheel.py — тесты колеса переписаны под ТЗ v4.
+
+======================================================================
+2. НОВЫЕ ФАЙЛЫ
+======================================================================
+backend/app/api/v1/endpoints/admin/
+  __init__.py (сборка /admin), common.py (CSV, QR, колонки отчётов),
+  users.py, org.py, game.py, catalog.py, attendance.py, reports.py,
+  wheel.py, system.py
+backend/app/api/v1/endpoints/manager.py
+backend/app/schemas/admin.py
+backend/app/services/settings_service.py   настройки экономики (activity_events)
+backend/app/services/audit_service.py      журнал действий администратора
+backend/app/services/hierarchy_service.py  иерархия руководителей
+backend/app/services/report_service.py     отчёты, аналитика, CSV
+backend/app/services/admin/                users, org, game_content, catalog,
+                                           attendance_admin
+backend/tests/test_admin.py
+docs/GG_AR_game_Единый_технический_документ_v4.docx
+
+======================================================================
+3. РЕШЕНИЯ MVP (без изменения схемы БД)
+======================================================================
+* Настройки экономики (лимит, награды, неповтор, регистрация, колесо) —
+  снимки в activity_events (event_type='admin.settings_updated'); действует
+  последний. Журнал администратора — activity_events 'admin.<действие>'.
+* Иерархия руководителей: руководитель отдела = departments.manager_id;
+  вышестоящий — руководитель отдела, в котором состоит руководитель.
+  Структура подчинения строится рекурсивно. Назначение руководителем
+  повышает роль до manager; циклы запрещены.
+* Отсутствия ведутся вручную в employee_workdays (source='admin');
+  командировка — статус remote с причиной (в CHECK-ограничении нет
+  отдельного статуса). Недели без посещений считаются в отчёте
+  users-summary, уважительные — отдельно.
+* Помещение игровой точки — zone_name и floor (справочника помещений нет).
+* Колесо: цена 5-й попытки (100) — допущение, в ТЗ v4 не согласована.
+  Реальные призы (худи 100/год, выходной, парковка) созданы выключенными.
+* Удалять можно только неиспользованные объекты; иначе — is_active=false.
+* Поиск пользователей — ILIKE (корректно работает с кириллицей при
+  UTF-8-локали БД).
+
+======================================================================
+4. НЕ РЕАЛИЗОВАНО (нужны согласование и новые таблицы)
+======================================================================
+* Штрафы за недели без посещений (ТЗ v4, п. 4.10.4).
+* Каталог реального мерча с остатками и условиями разблокировки (п. 4.11.3).
+Предлагаемая модель данных — в тех. документе v4, раздел 4.4.
