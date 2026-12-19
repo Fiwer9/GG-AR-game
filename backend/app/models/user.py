@@ -1,3 +1,4 @@
+from sqlalchemy import JSON, LargeBinary
 from sqlalchemy import JSON
 from datetime import datetime
 from sqlalchemy import String, Boolean, DateTime, ForeignKey, func, CheckConstraint
@@ -31,3 +32,6 @@ class User(Base):
     reset_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     reset_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     token_version: Mapped[int] = mapped_column(server_default="0")
+    goal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    photo_key: Mapped[str | None] = mapped_column(String(64), unique=True)
+    photo_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)

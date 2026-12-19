@@ -1,3 +1,4 @@
+from sqlalchemy import ForeignKey, JSON
 from datetime import datetime
 from sqlalchemy import String, Text, BigInteger, Boolean, DateTime, func, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -15,3 +16,5 @@ class ShopItem(Base):
     image_url: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    office_id: Mapped[int | None] = mapped_column(ForeignKey("offices.id"))
+    merch: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
