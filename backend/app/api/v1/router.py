@@ -43,3 +43,7 @@ from app.api.v1.endpoints import inventory_admin, metrics
 
 api_router.include_router(inventory_admin.router)
 api_router.include_router(metrics.router)
+
+from app.api.v1.endpoints import ranking
+
+api_router.include_router(ranking.router)

@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
+from app.api.v1.endpoints.ranking import three_year_start
 from app.core.config import settings
 from app.models import OfficeVisit, User
+from app.services import attendance_metrics
 from tests import factories
 from tests.conftest import login, make_user
 
@@ -41,3 +43,34 @@ def test_office_admin_sections(client, db, monkeypatch):
         "daily_game_coin_limit": 75, "reason": "Пилот"}).status_code == 200
     assert client.patch(API + "/admin/settings", headers=headers, json={
         "self_registration_enabled": False, "reason": "Пилот"}).status_code == 403
+
+
+def test_leaderboard_uses_profile_calendar_and_competition_rank(client, db, monkeypatch):
+    now = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(attendance_metrics, "utcnow", lambda: now)
+    office = factories.office(db)
+    people = []
+    for i, days in enumerate((5, 4, 4, 3)):
+        user = make_user(db, f"rank-{i}@example.com")
+        user.office_id, user.created_at = office.id, now - timedelta(days=30)
+        for offset in list(range(days)) + [0]:
+            db.add(OfficeVisit(user_id=user.id, office_id=office.id,
+                               check_in_at=now - timedelta(days=5-offset),
+                               check_out_at=now - timedelta(days=5-offset, hours=-1), status="closed"))
+        db.commit()
+        people.append(user)
+    monkeypatch.setattr(settings, "leaderboard_participant_ids", [u.id for u in people])
+    headers = login(client, people[1].email)
+    assert client.get(API + "/leaderboard", headers=headers).status_code == 403
+    monkeypatch.setattr(settings, "leaderboard_enabled", True)
+    assert client.get(API + "/leaderboard").status_code == 401
+    result = client.get(API + "/leaderboard", headers=headers)
+    assert result.headers["cache-control"] == "private, no-store"
+    items = result.json()["items"]
+    assert [r["rank"] for r in items] == [1, 2, 2, 4]
+    assert [r["attendance_percent"] for r in items] == [100, 80, 80, 60]
+    own, = [r for r in items if r["is_me"]]
+    assert set(own) == {"rank", "name", "attendance_percent", "coins_earned", "tasks_completed", "is_me"}
+    assert client.get(API + "/me/statistics?period=week", headers=headers).json()["attendance_percent"] == own["attendance_percent"]
+    assert client.get(API + "/leaderboard?period=bad", headers=headers).status_code == 422
+    assert three_year_start(datetime(2028, 2, 29).date()).isoformat() == "2025-02-28"

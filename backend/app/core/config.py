@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     legacy_visit_api: bool = True
     global_admin_enabled: bool = False
+    leaderboard_enabled: bool = False
+    leaderboard_participant_ids: list[int] = []
     game_requires_visit: bool = True
     jobs_enabled: bool = True
     penalties_start: date | None = None

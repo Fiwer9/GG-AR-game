@@ -6667,6 +6667,59 @@
         }
       }
     },
+    "/api/v1/leaderboard": {
+      "get": {
+        "tags": [
+          "Leaderboard"
+        ],
+        "summary": "Leaderboard",
+        "operationId": "leaderboard_api_v1_leaderboard_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "week",
+                "month",
+                "three_years"
+              ],
+              "type": "string",
+              "default": "week",
+              "title": "Period"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Leaderboard"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -8209,6 +8262,44 @@
         "type": "object",
         "title": "DepartmentUpdate"
       },
+      "Entry": {
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "attendance_percent": {
+            "type": "number",
+            "title": "Attendance Percent"
+          },
+          "coins_earned": {
+            "type": "integer",
+            "title": "Coins Earned"
+          },
+          "tasks_completed": {
+            "type": "integer",
+            "title": "Tasks Completed"
+          },
+          "is_me": {
+            "type": "boolean",
+            "title": "Is Me"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rank",
+          "name",
+          "attendance_percent",
+          "coins_earned",
+          "tasks_completed",
+          "is_me"
+        ],
+        "title": "Entry"
+      },
       "EquippedItem": {
         "properties": {
           "inventory_item_id": {
@@ -8735,6 +8826,22 @@
           "auth"
         ],
         "title": "Keys"
+      },
+      "Leaderboard": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "Leaderboard"
       },
       "LinkedPointView": {
         "properties": {
