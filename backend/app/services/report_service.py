@@ -207,21 +207,26 @@ def users_summary(
 
 # ------------------------------------------------------------------ product analytics
 
-def activity_report(db: Session, date_from: date, date_to: date) -> dict[str, Any]:
+def activity_report(db: Session, date_from: date, date_to: date, *, office_id: int | None = None) -> dict[str, Any]:
     start, end = period_bounds(date_from, date_to)
     tzname = settings.business_timezone
+
+    office_users = select(User.id).where(User.office_id == office_id) if office_id else None
+
+    def scope(column):
+        return (column.in_(office_users),) if office_users is not None else ()
 
     def by_day(model_ts, user_col, *conds, extra_join=None):
         day = cast(func.timezone(tzname, model_ts), Date)
         stmt = select(day, user_col)
         if extra_join is not None:
             stmt = stmt.select_from(extra_join)
-        return db.execute(stmt.where(model_ts >= start, model_ts < end, *conds)).all()
+        return db.execute(stmt.where(model_ts >= start, model_ts < end, *scope(user_col), *conds)).all()
 
     users_per_day: dict[date, set[int]] = defaultdict(set)
     counters: dict[date, dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
-    for d, uid in by_day(OfficeVisit.check_in_at, OfficeVisit.user_id):
+    for d, uid in by_day(OfficeVisit.check_in_at, OfficeVisit.user_id, *((OfficeVisit.office_id == office_id,) if office_id else ())):
         users_per_day[d].add(uid)
         counters[d]["office_visits"] += 1
     for d, uid in by_day(TaskAssignment.assigned_at, TaskAssignment.user_id):
@@ -234,7 +239,7 @@ def activity_report(db: Session, date_from: date, date_to: date) -> dict[str, An
     day = cast(func.timezone(tzname, CoinTransaction.created_at), Date)
     for d, uid, amount in db.execute(
         select(day, Wallet.user_id, CoinTransaction.amount).join(Wallet, Wallet.id == CoinTransaction.wallet_id)
-        .where(CoinTransaction.created_at >= start, CoinTransaction.created_at < end)
+        .where(CoinTransaction.created_at >= start, CoinTransaction.created_at < end, *scope(Wallet.user_id))
     ).all():
         users_per_day[d].add(uid)
         counters[d]["coins_earned" if amount > 0 else "coins_spent"] += abs(int(amount))
@@ -259,10 +264,13 @@ def activity_report(db: Session, date_from: date, date_to: date) -> dict[str, An
 # ------------------------------------------------------------------ fortune wheel
 
 def wheel_spins(db: Session, date_from: date, date_to: date, *, user_id: int | None = None,
-                prize_type: str | None = None, delivery_status: str | None = None) -> list[dict[str, Any]]:
+                prize_type: str | None = None, delivery_status: str | None = None,
+                office_id: int | None = None) -> list[dict[str, Any]]:
     start, end = period_bounds(date_from, date_to)
     conds = [ActivityEvent.event_type == fortune_wheel_service.EVENT_TYPE,
              ActivityEvent.occurred_at >= start, ActivityEvent.occurred_at < end]
+    if office_id:
+        conds.append(User.office_id == office_id)
     if user_id:
         conds.append(ActivityEvent.user_id == user_id)
     if prize_type:
@@ -279,11 +287,11 @@ def wheel_spins(db: Session, date_from: date, date_to: date, *, user_id: int | N
              "delivery_status": e.event_metadata.get("delivery_status")} for e, u in rows]
 
 
-def wheel_prize_stock(db: Session) -> list[dict[str, Any]]:
+def wheel_prize_stock(db: Session, *, office_id: int | None = None) -> list[dict[str, Any]]:
     cfg = settings_service.get(db).fortune_wheel
     result = []
     for p in cfg.prizes:
-        used = fortune_wheel_service.prize_usage(db, p)
+        used = fortune_wheel_service.prize_usage(db, p, office_id=office_id)
         result.append({"id": p.id, "type": p.type, "label": p.label, "is_active": p.is_active,
                        "weight": p.weight, "quantity_limit": p.quantity_limit, "limit_period": p.limit_period,
                        "awarded": used,

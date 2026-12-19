@@ -97,11 +97,13 @@ def _period_start(prize: WheelPrizeSettings) -> datetime | None:
     return None
 
 
-def prize_usage(db: Session, prize: WheelPrizeSettings) -> int:
+def prize_usage(db: Session, prize: WheelPrizeSettings, *, office_id: int | None = None) -> int:
     conds = [
         ActivityEvent.event_type == EVENT_TYPE,
         ActivityEvent.event_metadata["prize"]["id"].astext == prize.id,
     ]
+    if office_id:
+        conds.append(ActivityEvent.user_id.in_(select(User.id).where(User.office_id == office_id)))
     start = _period_start(prize)
     if start is not None:
         conds.append(ActivityEvent.occurred_at >= start)
@@ -115,7 +117,7 @@ def _available_prizes(db: Session, user_id: int, cfg: WheelSettings) -> list[Whe
     for p in cfg.prizes:
         if not p.is_active:
             continue
-        if p.quantity_limit is not None and prize_usage(db, p) >= p.quantity_limit:
+        if p.quantity_limit is not None and prize_usage(db, p, office_id=office_id) >= p.quantity_limit:
             continue
         if p.type == "physical" and p.shop_item_id is not None:
             item = db.get(ShopItem, p.shop_item_id)

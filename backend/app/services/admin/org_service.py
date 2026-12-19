@@ -12,9 +12,14 @@ from app.utils.time import tz
 
 # ------------------------------------------------------------------ departments
 
-def department_view(db: Session, d: Department) -> dict[str, Any]:
+def department_view(db: Session, d: Department, office_id: int | None = None) -> dict[str, Any]:
     manager = db.get(User, d.manager_id) if d.manager_id else None
-    employees = db.execute(select(func.count(User.id)).where(User.department_id == d.id)).scalar_one()
+    if manager and office_id and manager.office_id != office_id:
+        manager = None
+    members = select(func.count(User.id)).where(User.department_id == d.id)
+    if office_id:
+        members = members.where(User.office_id == office_id)
+    employees = db.scalar(members)
     parent = None
     if manager is not None and manager.department_id and manager.department_id != d.id:
         p = db.get(Department, manager.department_id)
@@ -31,8 +36,8 @@ def department_view(db: Session, d: Department) -> dict[str, Any]:
     }
 
 
-def list_departments(db: Session) -> list[dict[str, Any]]:
-    return [department_view(db, d) for d in db.execute(select(Department).order_by(Department.name)).scalars()]
+def list_departments(db: Session, office_id: int | None = None) -> list[dict[str, Any]]:
+    return [department_view(db, d, office_id) for d in db.execute(select(Department).order_by(Department.name)).scalars()]
 
 
 def get_department(db: Session, dept_id: int) -> Department:

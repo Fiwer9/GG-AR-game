@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from app.core import game_config as gc
 from app.core.config import settings as env
 from app.core.errors import AppError
-from app.models import ActivityEvent
+from app.models import ActivityEvent, Office, User
+from app.services.audit_service import request_context
 
 EVENT_TYPE = "admin.settings_updated"
 
@@ -140,10 +141,15 @@ def update(db: Session, admin_id: int, patch: dict[str, Any], reason: str | None
         new = RuntimeSettings.model_validate(_deep_merge(current, patch))
     except ValueError as exc:
         raise AppError(400, "INVALID_SETTINGS", "Некорректные настройки", {"errors": str(exc)})
+    actor = db.get(User, admin_id)
+    offices = list(db.scalars(select(Office.id).limit(2)))
+    office_id = actor.office_id if actor and actor.office_id else (offices[0] if len(offices) == 1 else None)
     db.add(ActivityEvent(
         user_id=admin_id,
         event_type=EVENT_TYPE,
-        event_metadata={"settings": new.model_dump(), "changes": patch, "reason": reason},
+        event_metadata={"settings": new.model_dump(), "changes": patch, "reason": reason,
+                        "office_id": office_id, "request_id": request_context.get(),
+                        "target_type": "settings", "target_id": office_id},
     ))
     db.commit()
     return new

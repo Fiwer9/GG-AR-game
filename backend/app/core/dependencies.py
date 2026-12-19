@@ -92,12 +92,20 @@ Offset = Annotated[int, Query(ge=0)]
 
 def office_admin(request: Request, db: DbSession, user: Annotated[User, Depends(require_roles("admin"))]) -> User:
     from app.core.config import settings
-    from app.models import GamePoint, OfficeVisit, QrDevice
+    from sqlalchemy import select
+    from app.models import GamePoint, Office, OfficeVisit, QrDevice
     if user.office_id is None:
         if settings.global_admin_enabled:
             return user
         raise AppError(403, "OFFICE_REQUIRED", "Администратору нужен закреплённый офис")
     path = request.url.path.removeprefix("/api/v1/admin")
+    section = path.split("/")[1]
+    shared_sections = {"departments", "tasks", "shop-items", "milestones", "settings", "audit-log"}
+    if section in shared_sections or path == "/fortune-wheel/prizes":
+        offices = list(db.scalars(select(Office.id).limit(2)))
+        if offices != [user.office_id]:
+            raise AppError(403, "GLOBAL_ADMIN_REQUIRED", "Общий раздел доступен администратору системы")
+
     params = request.path_params
     targets = {"user_id": User, "point_id": GamePoint, "visit_id": OfficeVisit, "device_id": QrDevice}
     for key, model in targets.items():
@@ -112,10 +120,18 @@ def office_admin(request: Request, db: DbSession, user: Annotated[User, Depends(
                 target = db.get(model, target_id)
             if not target or target.office_id != user.office_id:
                 raise AppError(404, "NOT_FOUND", "Объект недоступен в этом офисе")
-            if model is User and request.method == "PATCH" and path == f"/users/{target.id}":
+            if model is User and request.method != "GET" and target.role == "admin":
                 raise AppError(403, "GLOBAL_ADMIN_REQUIRED", "Изменение доступа выполняет администратор системы")
             return user
-    if "office_id" in params and str(params["office_id"]) == str(user.office_id):
+    if "office_id" in params:
+        if str(params["office_id"]) != str(user.office_id):
+            raise AppError(404, "OFFICE_NOT_FOUND", "Офис не найден")
+        return user
+    if section in shared_sections:
+        return user
+    if path in {"/users", "/game-points"} or path == "/offices/entry-qr-codes":
+        return user
+    if path.startswith("/fortune-wheel/") or path == "/reports/activity":
         return user
     if path in {"/reports/metrics", "/achievements", "/deliveries"} or path.startswith(("/achievements/", "/deliveries/")):
         return user

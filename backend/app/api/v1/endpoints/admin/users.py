@@ -5,6 +5,9 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Query, status
 
 from app.core.dependencies import AdminUser, DbSession, Limit, Offset
+from app.core.errors import AppError
+from app.models import Department, User
+from sqlalchemy import select
 from app.schemas.admin import (
     AdminUserCreate,
     AdminUserUpdate,
@@ -37,9 +40,29 @@ def list_users(
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
+def scoped_user_fields(db, admin, fields, *, creating=False):
+    if not admin.office_id:
+        return fields
+    if "role" in fields and fields["role"] not in ("employee", "manager"):
+        raise AppError(403, "GLOBAL_ADMIN_REQUIRED", "Нельзя назначить административные права")
+    if fields.get("office_id") not in (None, admin.office_id):
+        raise AppError(404, "OFFICE_NOT_FOUND", "Офис не найден")
+    if creating or "office_id" in fields:
+        fields["office_id"] = admin.office_id
+    if fields.get("department_id"):
+        department = db.get(Department, fields["department_id"])
+        members = select(User.id).where(
+            (User.department_id == fields["department_id"]) | (User.id == (department.manager_id if department else None)),
+            User.office_id.is_distinct_from(admin.office_id),
+        ).limit(1)
+        if not department or db.scalar(members) is not None:
+            raise AppError(404, "DEPARTMENT_NOT_FOUND", "Отдел не найден")
+    return fields
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_user(data: AdminUserCreate, admin: AdminUser, db: DbSession) -> dict:
-    user = users_service.create_user(db, admin, data.model_dump())
+    user = users_service.create_user(db, admin, scoped_user_fields(db, admin, data.model_dump(), creating=True))
     return users_service.user_view(db, user)
 
 
@@ -56,7 +79,7 @@ def get_user(user_id: int, admin: AdminUser, db: DbSession) -> dict:
 
 @router.patch("/{user_id}")
 def update_user(user_id: int, data: AdminUserUpdate, admin: AdminUser, db: DbSession) -> dict:
-    user = users_service.update_user(db, admin, user_id, data.model_dump(exclude_unset=True))
+    user = users_service.update_user(db, admin, user_id, scoped_user_fields(db, admin, data.model_dump(exclude_unset=True)))
     return users_service.user_view(db, user)
 
 

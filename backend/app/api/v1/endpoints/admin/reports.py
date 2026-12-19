@@ -49,7 +49,7 @@ def users_summary(admin: AdminUser, db: DbSession, date_from: DateFrom, date_to:
 @router.get("/activity")
 def activity_report(admin: AdminUser, db: DbSession, date_from: DateFrom, date_to: DateTo, format: Fmt = "json"):
     """Продуктовая аналитика по дням: DAU, посещения, задания, коины, прокрутки колеса."""
-    data = report_service.activity_report(db, date_from, date_to)
+    data = report_service.activity_report(db, date_from, date_to, office_id=admin.office_id)
     if format == "csv":
         return csv_response(data["days"], ACTIVITY_COLUMNS, f"activity_{date_from}_{date_to}.csv")
     return data
