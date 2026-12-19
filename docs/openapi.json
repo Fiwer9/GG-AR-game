@@ -191,6 +191,28 @@
         ],
         "summary": "Get Statistics",
         "operationId": "get_statistics_api_v1_me_statistics_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "week",
+                "month",
+                "all"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Period"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -201,13 +223,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/me/wallet": {
@@ -1236,7 +1263,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_dict_"
+                  "$ref": "#/components/schemas/Page_AdminUserView_"
                 }
               }
             }
@@ -1283,9 +1310,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Employee Statistics Api V1 Manager Employees  User Id  Statistics Get"
+                  "$ref": "#/components/schemas/StatisticsResponse"
                 }
               }
             }
@@ -1595,7 +1620,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_dict_"
+                  "$ref": "#/components/schemas/Page_AdminUserView_"
                 }
               }
             }
@@ -1844,9 +1869,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response User Statistics Api V1 Admin Users  User Id  Statistics Get"
+                  "$ref": "#/components/schemas/StatisticsResponse"
                 }
               }
             }
@@ -1956,6 +1979,24 @@
             "schema": {
               "type": "integer",
               "title": "User Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -3099,8 +3140,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "$ref": "#/components/schemas/AdminTaskView"
                   },
                   "title": "Response List Tasks Api V1 Admin Tasks Get"
                 }
@@ -3146,9 +3186,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Create Task Api V1 Admin Tasks Post"
+                  "$ref": "#/components/schemas/AdminTaskView"
                 }
               }
             }
@@ -3195,9 +3233,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Get Task Api V1 Admin Tasks  Task Id  Get"
+                  "$ref": "#/components/schemas/AdminTaskView"
                 }
               }
             }
@@ -3252,9 +3288,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Update Task Api V1 Admin Tasks  Task Id  Patch"
+                  "$ref": "#/components/schemas/AdminTaskView"
                 }
               }
             }
@@ -3459,9 +3493,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Set Route Points Api V1 Admin Tasks  Task Id  Route Points Put"
+                  "$ref": "#/components/schemas/AdminTaskView"
                 }
               }
             }
@@ -3509,9 +3541,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response New Version Api V1 Admin Tasks  Task Id  Versions Post"
+                  "$ref": "#/components/schemas/AdminTaskView"
                 }
               }
             }
@@ -5794,6 +5824,849 @@
         }
       }
     },
+    "/api/v1/me/goal": {
+      "get": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Get Goal",
+        "operationId": "get_goal_api_v1_me_goal_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Goal"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Goal Api V1 Me Goal Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Put Goal",
+        "operationId": "put_goal_api_v1_me_goal_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Goal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goal"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Delete Goal",
+        "operationId": "delete_goal_api_v1_me_goal_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/photo": {
+      "put": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Put Photo",
+        "operationId": "put_photo_api_v1_me_photo_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Photo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Delete Photo",
+        "operationId": "delete_photo_api_v1_me_photo_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/photos/{key}": {
+      "get": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Photo",
+        "operationId": "photo_api_v1_photos__key__get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/webp": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shop/achievements": {
+      "get": {
+        "tags": [
+          "Merchandise"
+        ],
+        "summary": "Achievements",
+        "operationId": "achievements_api_v1_shop_achievements_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogCard"
+                  },
+                  "type": "array",
+                  "title": "Response Achievements Api V1 Shop Achievements Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/achievements": {
+      "get": {
+        "tags": [
+          "Merchandise"
+        ],
+        "summary": "Admin Catalog",
+        "operationId": "admin_catalog_api_v1_admin_achievements_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogCard"
+                  },
+                  "type": "array",
+                  "title": "Response Admin Catalog Api V1 Admin Achievements Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Merchandise"
+        ],
+        "summary": "Create Achievement",
+        "operationId": "create_achievement_api_v1_admin_achievements_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogCard"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/achievements/{item_id}": {
+      "patch": {
+        "tags": [
+          "Merchandise"
+        ],
+        "summary": "Update Achievement",
+        "operationId": "update_achievement_api_v1_admin_achievements__item_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogCard"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/deliveries": {
+      "get": {
+        "tags": [
+          "Merchandise"
+        ],
+        "summary": "Deliveries",
+        "operationId": "deliveries_api_v1_admin_deliveries_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "delivery_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "delivered",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Delivery Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Delivery"
+                  },
+                  "title": "Response Deliveries Api V1 Admin Deliveries Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/deliveries/{delivery_id}": {
+      "patch": {
+        "tags": [
+          "Merchandise"
+        ],
+        "summary": "Change Delivery",
+        "operationId": "change_delivery_api_v1_admin_deliveries__delivery_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Delivery Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{user_id}/inventory": {
+      "get": {
+        "tags": [
+          "Admin: inventory"
+        ],
+        "summary": "Inventory",
+        "operationId": "inventory_api_v1_admin_users__user_id__inventory_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InventoryItemResponse"
+                  },
+                  "title": "Response Inventory Api V1 Admin Users  User Id  Inventory Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin: inventory"
+        ],
+        "summary": "Grant",
+        "operationId": "grant_api_v1_admin_users__user_id__inventory_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Grant"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{user_id}/inventory/{inventory_item_id}": {
+      "delete": {
+        "tags": [
+          "Admin: inventory"
+        ],
+        "summary": "Revoke",
+        "operationId": "revoke_api_v1_admin_users__user_id__inventory__inventory_item_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "inventory_item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Inventory Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reports/metrics": {
+      "get": {
+        "tags": [
+          "Metrics"
+        ],
+        "summary": "Admin Metrics",
+        "operationId": "admin_metrics_api_v1_admin_reports_metrics_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "office_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Office Id"
+            }
+          },
+          {
+            "name": "department_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DayMetrics"
+                  },
+                  "title": "Response Admin Metrics Api V1 Admin Reports Metrics Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/reports/metrics": {
+      "get": {
+        "tags": [
+          "Metrics"
+        ],
+        "summary": "Manager Metrics",
+        "operationId": "manager_metrics_api_v1_manager_reports_metrics_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DayMetrics"
+                  },
+                  "title": "Response Manager Metrics Api V1 Manager Reports Metrics Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -5830,6 +6703,147 @@
           "other"
         ],
         "title": "AbsenceReason"
+      },
+      "AdminQuestionView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "question_type": {
+            "type": "string",
+            "title": "Question Type"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOptionView"
+            },
+            "type": "array",
+            "title": "Options"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "question_type",
+          "position",
+          "options"
+        ],
+        "title": "AdminQuestionView"
+      },
+      "AdminTaskView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "question",
+              "blitz",
+              "route",
+              "other"
+            ],
+            "title": "Task Type"
+          },
+          "lifecycle": {
+            "type": "string",
+            "title": "Lifecycle"
+          },
+          "presentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Presentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reward_coins": {
+            "type": "integer",
+            "title": "Reward Coins"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "repeat_rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepeatRuleView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/AdminQuestionView"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "game_points": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedPointView"
+            },
+            "type": "array",
+            "title": "Game Points"
+          },
+          "assignments_count": {
+            "type": "integer",
+            "title": "Assignments Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "description",
+          "task_type",
+          "lifecycle",
+          "presentation",
+          "reward_coins",
+          "is_active",
+          "created_at",
+          "repeat_rule",
+          "questions",
+          "game_points",
+          "assignments_count"
+        ],
+        "title": "AdminTaskView"
       },
       "AdminUserCreate": {
         "properties": {
@@ -6037,6 +7051,103 @@
         },
         "type": "object",
         "title": "AdminUserUpdate"
+      },
+      "AdminUserView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          },
+          "last_name": {
+            "type": "string",
+            "title": "Last Name"
+          },
+          "patronymic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patronymic"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "manager",
+              "admin"
+            ],
+            "title": "Role"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "office": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "managed_department_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Managed Department Ids"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "first_name",
+          "last_name",
+          "patronymic",
+          "role",
+          "is_active",
+          "department",
+          "office",
+          "managed_department_ids",
+          "balance",
+          "created_at"
+        ],
+        "title": "AdminUserView"
       },
       "AnswerItem": {
         "properties": {
@@ -6255,6 +7366,317 @@
           "character"
         ],
         "title": "Avatar"
+      },
+      "CatalogCard": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "price": {
+            "type": "integer",
+            "title": "Price"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "is_owned": {
+            "type": "boolean",
+            "title": "Is Owned",
+            "default": false
+          },
+          "can_purchase": {
+            "type": "boolean",
+            "title": "Can Purchase",
+            "default": false
+          },
+          "office_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Office Id"
+          },
+          "condition": {
+            "type": "string",
+            "title": "Condition"
+          },
+          "metric": {
+            "type": "string",
+            "title": "Metric"
+          },
+          "required": {
+            "type": "integer",
+            "title": "Required"
+          },
+          "stock": {
+            "type": "integer",
+            "title": "Stock"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "category",
+          "price",
+          "image_url",
+          "is_active",
+          "office_id",
+          "condition",
+          "metric",
+          "required",
+          "stock",
+          "revision"
+        ],
+        "title": "CatalogCard"
+      },
+      "CatalogCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "price": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Price",
+            "default": 0
+          },
+          "condition": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Condition",
+            "default": ""
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "tasks_completed",
+              "participation_days"
+            ],
+            "title": "Metric",
+            "default": "tasks_completed"
+          },
+          "required": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Required",
+            "default": 0
+          },
+          "stock": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Stock",
+            "default": 0
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active",
+            "default": true
+          },
+          "office_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Office Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CatalogCreate"
+      },
+      "CatalogUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "default": "Мерч"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "price": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Price",
+            "default": 0
+          },
+          "condition": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Condition",
+            "default": ""
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "tasks_completed",
+              "participation_days"
+            ],
+            "title": "Metric",
+            "default": "tasks_completed"
+          },
+          "required": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Required",
+            "default": 0
+          },
+          "stock": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Stock",
+            "default": 0
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CatalogUpdate"
       },
       "Change": {
         "properties": {
@@ -6500,6 +7922,130 @@
         ],
         "title": "CompleteResponse"
       },
+      "DayMetrics": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "dau": {
+            "type": "integer",
+            "title": "Dau",
+            "default": 0
+          },
+          "attendance_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attendance Percent"
+          },
+          "tasks_completed": {
+            "type": "integer",
+            "title": "Tasks Completed",
+            "default": 0
+          },
+          "spins": {
+            "type": "integer",
+            "title": "Spins",
+            "default": 0
+          },
+          "purchases": {
+            "type": "integer",
+            "title": "Purchases",
+            "default": 0
+          },
+          "visits_count": {
+            "type": "integer",
+            "title": "Visits Count",
+            "default": 0
+          },
+          "office_time_seconds": {
+            "type": "integer",
+            "title": "Office Time Seconds",
+            "default": 0
+          },
+          "missed_weeks": {
+            "type": "integer",
+            "title": "Missed Weeks",
+            "default": 0
+          },
+          "penalty_coins": {
+            "type": "integer",
+            "title": "Penalty Coins",
+            "default": 0
+          },
+          "digital_purchases": {
+            "type": "integer",
+            "title": "Digital Purchases",
+            "default": 0
+          },
+          "physical_purchases": {
+            "type": "integer",
+            "title": "Physical Purchases",
+            "default": 0
+          },
+          "coins_won": {
+            "type": "integer",
+            "title": "Coins Won",
+            "default": 0
+          },
+          "physical_prizes": {
+            "type": "integer",
+            "title": "Physical Prizes",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "date"
+        ],
+        "title": "DayMetrics"
+      },
+      "Delivery": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          },
+          "shop_item_id": {
+            "type": "integer",
+            "title": "Shop Item Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "delivery_status": {
+            "type": "string",
+            "title": "Delivery Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "shop_item_id",
+          "name",
+          "created_at",
+          "delivery_status"
+        ],
+        "title": "Delivery"
+      },
       "DeliveryStatusUpdate": {
         "properties": {
           "delivery_status": {
@@ -6529,6 +8075,31 @@
           "delivery_status"
         ],
         "title": "DeliveryStatusUpdate"
+      },
+      "DeliveryUpdate": {
+        "properties": {
+          "delivery_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "delivered",
+              "cancelled"
+            ],
+            "title": "Delivery Status"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "delivery_status",
+          "reason"
+        ],
+        "title": "DeliveryUpdate"
       },
       "DepartmentBrief": {
         "properties": {
@@ -6945,6 +8516,17 @@
       },
       "GameTodayResponse": {
         "properties": {
+          "attendance_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attendance Percent"
+          },
           "date": {
             "type": "string",
             "format": "date",
@@ -6995,6 +8577,48 @@
           "balance"
         ],
         "title": "GameTodayResponse"
+      },
+      "Goal": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item",
+              "reward"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "Goal"
+      },
+      "Grant": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          },
+          "shop_item_id": {
+            "type": "integer",
+            "title": "Shop Item Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "shop_item_id"
+        ],
+        "title": "Grant"
       },
       "HTTPValidationError": {
         "properties": {
@@ -7111,6 +8735,58 @@
           "auth"
         ],
         "title": "Keys"
+      },
+      "LinkedPointView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "office_id": {
+            "type": "integer",
+            "title": "Office Id"
+          },
+          "zone_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Name"
+          },
+          "link_active": {
+            "type": "boolean",
+            "title": "Link Active"
+          },
+          "route_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "office_id",
+          "zone_name",
+          "link_active",
+          "route_step"
+        ],
+        "title": "LinkedPointView"
       },
       "LoginRequest": {
         "properties": {
@@ -7307,6 +8983,24 @@
         },
         "type": "object",
         "title": "MilestoneUpdate"
+      },
+      "NamedReference": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "NamedReference"
       },
       "OfficeBrief": {
         "properties": {
@@ -7557,6 +9251,37 @@
         ],
         "title": "OptionView"
       },
+      "Page_AdminUserView_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[AdminUserView]"
+      },
       "Page_CoinTransactionResponse_": {
         "properties": {
           "items": {
@@ -7697,6 +9422,19 @@
         ],
         "title": "PasswordReset"
       },
+      "Photo": {
+        "properties": {
+          "photo": {
+            "type": "string",
+            "title": "Photo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "photo"
+        ],
+        "title": "Photo"
+      },
       "Preferences": {
         "properties": {
           "enabled": {
@@ -7821,6 +9559,17 @@
             ],
             "title": "Office Id"
           },
+          "office_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Office Name"
+          },
           "department": {
             "anyOf": [
               {
@@ -7876,6 +9625,7 @@
           "role",
           "is_active",
           "office_id",
+          "office_name",
           "department",
           "ar_avatar",
           "avatar_url",
@@ -7923,7 +9673,25 @@
             "title": "Balance"
           },
           "inventory_item": {
-            "$ref": "#/components/schemas/InventoryItemResponse"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InventoryItemResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delivery_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Status"
           },
           "replayed": {
             "type": "boolean",
@@ -8034,6 +9802,21 @@
         ],
         "title": "QuestionView"
       },
+      "Reason": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "Reason"
+      },
       "RegisterRequest": {
         "properties": {
           "email": {
@@ -8107,6 +9890,31 @@
           "cooldown_days"
         ],
         "title": "RepeatRuleIn"
+      },
+      "RepeatRuleView": {
+        "properties": {
+          "cooldown_days": {
+            "type": "number",
+            "title": "Cooldown Days"
+          },
+          "max_completions_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Completions Per Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cooldown_days",
+          "max_completions_per_day"
+        ],
+        "title": "RepeatRuleView"
       },
       "Reset": {
         "properties": {
@@ -8794,6 +10602,35 @@
       },
       "StatisticsResponse": {
         "properties": {
+          "date_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Date From"
+          },
+          "date_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Date To"
+          },
+          "attendance_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attendance Percent"
+          },
+          "attended_days": {
+            "type": "integer",
+            "title": "Attended Days"
+          },
+          "eligible_days": {
+            "type": "integer",
+            "title": "Eligible Days"
+          },
           "coins_earned_total": {
             "type": "integer",
             "title": "Coins Earned Total"
@@ -8887,6 +10724,11 @@
         },
         "type": "object",
         "required": [
+          "date_from",
+          "date_to",
+          "attendance_percent",
+          "attended_days",
+          "eligible_days",
           "coins_earned_total",
           "coins_spent_total",
           "tasks_completed",
@@ -9211,6 +11053,34 @@
         },
         "type": "object",
         "title": "TaskLinkRequest"
+      },
+      "TaskOptionView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "is_correct": {
+            "type": "boolean",
+            "title": "Is Correct"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "is_correct",
+          "position"
+        ],
+        "title": "TaskOptionView"
       },
       "TaskUpdate": {
         "properties": {
