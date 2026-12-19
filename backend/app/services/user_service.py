@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models import (
     CoinTransaction,
     Department,
+    Office,
     OfficeVisit,
     ParticipationMilestone,
     ShopPurchase,
@@ -19,16 +20,9 @@ from app.schemas.user import UserUpdate
 from app.services import attendance_service, coin_service, fortune_wheel_service, shop_service
 
 
-def _avatar_url(equipped: list) -> str | None:
-    # В схеме нет поля аватара; для MVP аватар = изображение экипированного предмета avatar_frame.
-    for inv, item in equipped:
-        if item.category == "avatar_frame":
-            return item.image_url
-    return None
-
-
 def profile(db: Session, user: User) -> dict[str, Any]:
     department = db.get(Department, user.department_id) if user.department_id else None
+    office = db.get(Office, user.office_id) if user.office_id else None
     equipped = shop_service.equipped(db, user.id)
     wallet = coin_service.get_or_create_wallet(db, user.id)
     db.commit()
@@ -43,12 +37,13 @@ def profile(db: Session, user: User) -> dict[str, Any]:
         "role": user.role,
         "is_active": user.is_active,
         "office_id": user.office_id,
+        "office_name": office.name if office else None,
         "department": (
             {"id": department.id, "name": department.name, "manager_id": department.manager_id}
             if department else None
         ),
         "ar_avatar": user.avatar,
-        "avatar_url": _avatar_url(equipped),
+        "avatar_url": f"/api/v1/photos/{user.photo_key}" if user.photo_key else None,
         "equipped_items": [
             {"inventory_item_id": inv.id, "shop_item_id": item.id, "name": item.name,
              "slot": item.category, "image_url": item.image_url}
@@ -68,49 +63,73 @@ def update_profile(db: Session, user: User, data: UserUpdate) -> User:
     return user
 
 
-def statistics(db: Session, user: User) -> dict[str, Any]:
+def statistics(db: Session, user: User, period: str = "all", *, dates=None) -> dict[str, Any]:
+    from app.models import AttendanceWeek
+    from app.services import attendance_metrics
+    from app.utils.time import day_bounds, local_date
+    start, end, timezone = attendance_metrics.period(db, user, period)
+    if dates:
+        start, end = dates
+    lower, upper = day_bounds(start, timezone)[0], day_bounds(end, timezone)[1]
+
+    def within(column):
+        return ((column >= lower, column < upper) if period != "all" or dates else ())
+
+    visits_in_period = list(db.scalars(select(OfficeVisit).where(
+        OfficeVisit.user_id == user.id, *within(OfficeVisit.check_in_at)
+    )))
+    weeks = list(db.scalars(select(AttendanceWeek).where(
+        AttendanceWeek.user_id == user.id,
+        *((AttendanceWeek.week_start.between(start, end),) if period != "all" or dates else ())
+    )))
     wallet = coin_service.get_or_create_wallet(db, user.id)
     earned = db.execute(
         select(func.coalesce(func.sum(CoinTransaction.amount), 0)).where(
-            CoinTransaction.wallet_id == wallet.id, CoinTransaction.amount > 0)
+            CoinTransaction.wallet_id == wallet.id, CoinTransaction.amount > 0, *within(CoinTransaction.created_at))
     ).scalar_one()
     spent = db.execute(
         select(func.coalesce(func.sum(-CoinTransaction.amount), 0)).where(
-            CoinTransaction.wallet_id == wallet.id, CoinTransaction.amount < 0)
+            CoinTransaction.wallet_id == wallet.id, CoinTransaction.amount < 0, *within(CoinTransaction.created_at))
     ).scalar_one()
     tasks_completed = db.execute(
         select(func.count(TaskCompletion.id))
         .join(TaskAssignment, TaskAssignment.id == TaskCompletion.assignment_id)
-        .where(TaskAssignment.user_id == user.id, TaskCompletion.status == "completed")
+        .where(TaskAssignment.user_id == user.id, TaskCompletion.status == "completed", *within(TaskCompletion.completed_at))
     ).scalar_one()
     items_purchased = db.execute(
-        select(func.count(UserInventory.id)).where(UserInventory.user_id == user.id)
+        select(func.count(UserInventory.id)).where(UserInventory.user_id == user.id, *within(UserInventory.acquired_at))
     ).scalar_one()
     paid_purchases = db.execute(
-        select(func.count(ShopPurchase.id)).where(ShopPurchase.user_id == user.id)
+        select(func.count(ShopPurchase.id)).where(ShopPurchase.user_id == user.id, ShopPurchase.price_paid > 0, *within(ShopPurchase.purchased_at))
     ).scalar_one()
-    visits = db.execute(select(func.count(OfficeVisit.id)).where(OfficeVisit.user_id == user.id)).scalar_one()
     office_time = db.execute(
         select(func.coalesce(func.sum(func.extract("epoch", OfficeVisit.check_out_at - OfficeVisit.check_in_at)), 0))
-        .where(OfficeVisit.user_id == user.id, OfficeVisit.check_out_at.is_not(None))
+        .where(OfficeVisit.user_id == user.id, OfficeVisit.check_out_at.is_not(None), *within(OfficeVisit.check_in_at))
     ).scalar_one()
     milestones = db.execute(
         select(UserMilestoneReward, ParticipationMilestone)
         .join(ParticipationMilestone, ParticipationMilestone.id == UserMilestoneReward.milestone_id)
-        .where(UserMilestoneReward.user_id == user.id)
+        .where(UserMilestoneReward.user_id == user.id, *within(UserMilestoneReward.awarded_at))
         .order_by(ParticipationMilestone.required_days)
     ).all()
     db.commit()
-    from app.services.schedule import summary
     return {
-        **summary(db, user.id),
+        "date_from": start, "date_to": end,
+        **attendance_metrics.attendance(db, user, start, end, timezone),
+        "missed_weeks": sum(w.status == "missed" for w in weeks),
+        "penalty_coins": sum(w.charged for w in weeks),
+        "refunded_coins": (db.scalar(select(func.coalesce(func.sum(CoinTransaction.amount), 0)).where(
+            CoinTransaction.wallet_id == wallet.id, CoinTransaction.source_type == "absence_refund",
+            *within(CoinTransaction.created_at))) or 0),
         "coins_earned_total": int(earned),
         "coins_spent_total": int(spent),
         "tasks_completed": int(tasks_completed),
         "items_purchased": int(items_purchased),
         "paid_purchases": int(paid_purchases),
-        "participation_days": attendance_service.participation_days(db, user.id),
-        "office_visits": int(visits),
+        "participation_days": len({local_date(v.check_in_at, timezone) for v in visits_in_period}) if user.office_id else (
+            attendance_service.participation_days(db, user.id) if not within(OfficeVisit.check_in_at) else
+            len({local_date(v.check_in_at, timezone) for v in visits_in_period})),
+        "office_visits": len(visits_in_period),
         "office_time_seconds": int(office_time),
         # Определение game_time_seconds в ТЗ не согласовано -> null (допускается ТЗ, п.10.2).
         "game_time_seconds": None,
@@ -120,5 +139,5 @@ def statistics(db: Session, user: User) -> dict[str, Any]:
             for r, m in milestones
         ],
         "daily_game_coin_limit": coin_service.daily_limit(db),
-        **fortune_wheel_service.user_summary(db, user.id),
+        **fortune_wheel_service.user_summary(db, user.id, within),
     }

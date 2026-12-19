@@ -20,9 +20,23 @@ from app.services import game_service
 router = APIRouter(tags=["Game"])
 
 
+def require_visit(db, user):
+    from app.core.config import settings
+    from app.core.errors import AppError
+    from app.services.fortune_wheel_service import is_in_office
+    from app.services.locks import lock_user
+    lock_user(db, user.id)
+    if settings.game_requires_visit and not is_in_office(db, user.id):
+        raise AppError(409, "OFFICE_PRESENCE_REQUIRED", "Сначала зарегистрируйте вход в офис")
+
+
 @router.get("/game/today", response_model=GameTodayResponse)
 def game_today(user: CurrentUser, db: DbSession) -> dict:
-    return game_service.today(db, user.id)
+    from app.services import attendance_metrics
+    start, end, timezone = attendance_metrics.period(db, user, "week")
+    return game_service.today(db, user.id) | {
+        "attendance_percent": attendance_metrics.attendance(db, user, start, end, timezone)["attendance_percent"]
+    }
 
 
 @router.post(
@@ -31,6 +45,7 @@ def game_today(user: CurrentUser, db: DbSession) -> dict:
     dependencies=[Depends(rate_limited("qr_scan", 30))],
 )
 def scan_game_point(data: ScanRequest, user: CurrentUser, db: DbSession) -> dict:
+    require_visit(db, user)
     return game_service.scan_game_point(db, user.id, data.qr_code)
 
 
@@ -48,6 +63,7 @@ def submit_assignment_answer(
     assignment_id: int, data: SubmitAnswerRequest, user: CurrentUser, db: DbSession
 ) -> dict:
     """Отправить ответ на текущий вопрос; повтор того же запроса безопасен."""
+    require_visit(db, user)
     return game_service.submit_assignment_answer(
         db, user.id, assignment_id, data.question_id, data.option_id
     )
@@ -59,6 +75,7 @@ def submit_assignment_answer(
     dependencies=[Depends(rate_limited("complete", 20))],
 )
 def complete_assignment(assignment_id: int, data: CompleteRequest, user: CurrentUser, db: DbSession) -> dict:
+    require_visit(db, user)
     answers = [a.model_dump() for a in data.answers]
     return game_service.complete_assignment(db, user.id, assignment_id, answers)
 
@@ -69,6 +86,7 @@ def complete_assignment(assignment_id: int, data: CompleteRequest, user: Current
     dependencies=[Depends(rate_limited("qr_scan", 30))],
 )
 def scan_route_step(assignment_id: int, data: ScanRequest, user: CurrentUser, db: DbSession) -> dict:
+    require_visit(db, user)
     return game_service.scan_route_step(db, user.id, assignment_id, data.qr_code)
 
 

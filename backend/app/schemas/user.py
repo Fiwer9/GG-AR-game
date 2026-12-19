@@ -1,5 +1,5 @@
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -52,6 +52,7 @@ class ProfileResponse(BaseModel):
     role: str
     is_active: bool
     office_id: int | None
+    office_name: str | None
     department: DepartmentBrief | None
     ar_avatar: dict | None
     avatar_url: str | None
@@ -68,6 +69,11 @@ class MilestoneRewardView(BaseModel):
 
 
 class StatisticsResponse(BaseModel):
+    date_from: date
+    date_to: date
+    attendance_percent: float | None
+    attended_days: int
+    eligible_days: int
     coins_earned_total: int
     coins_spent_total: int
     tasks_completed: int

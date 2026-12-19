@@ -141,6 +141,7 @@ class CompleteResponse(BaseModel):
 
 
 class GameTodayResponse(BaseModel):
+    attendance_percent: float | None = None
     date: date
     resets_at: datetime
     assignments: list[AssignmentView]

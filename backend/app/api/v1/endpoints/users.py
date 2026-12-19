@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter
 
 from app.core.dependencies import CurrentUser, DbSession
@@ -19,6 +21,6 @@ def update_me(data: UserUpdate, user: CurrentUser, db: DbSession) -> dict:
 
 
 @router.get("/statistics", response_model=StatisticsResponse)
-def get_statistics(user: CurrentUser, db: DbSession) -> dict:
-    return user_service.statistics(db, user)
+def get_statistics(user: CurrentUser, db: DbSession, period: Literal["week", "month", "all"] = "all") -> dict:
+    return user_service.statistics(db, user, period)
 

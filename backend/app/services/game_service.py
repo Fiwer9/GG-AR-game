@@ -364,7 +364,7 @@ def submit_assignment_answer(
     assignment, completion, task = _load(db, assignment_id, user_id)
     if task.task_type == "route":
         raise AppError(400, "ROUTE_REQUIRES_SCAN", "Маршрут проходится сканированием точек")
-    if task.task_type not in ("question", "blitz"):
+    if task.task_type not in ("question", "blitz", "other"):
         raise AppError(400, "UNSUPPORTED_TASK_TYPE", "Для этого типа задания отправка ответа по одному вопросу не поддерживается")
 
     state = _state(completion)
@@ -438,7 +438,7 @@ def submit_assignment_answer(
     coins_awarded = 0
     bonus_awarded = 0
     reward_requested_this_answer = 0
-    if is_correct:
+    if is_correct and task.task_type != "other":
         amount = (task.reward_coins or rewards.blitz_per_correct) if task.task_type == "blitz" else (task.reward_coins or rewards.question)
         reward_requested_this_answer = amount
         coins_awarded = _award(
@@ -451,6 +451,11 @@ def submit_assignment_answer(
         bonus_awarded = _first_action_bonus(db, user_id, assignment.id)
 
     all_answered = len(submitted) == len(question_ids)
+    if all_answered and task.task_type == "other" and all(results.values()):
+        reward_requested_this_answer = task.reward_coins
+        coins_awarded = _award(db, user_id, task.reward_coins, reason=f"Задание «{task.title}»",
+                               source_type=gc.SOURCE_TASK, source_id=assignment.id, key=f"task:{assignment.id}")
+        bonus_awarded = _first_action_bonus(db, user_id, assignment.id)
     if all_answered:
         correct_count = sum(bool(value) for value in results.values())
         all_correct = correct_count == len(question_ids)
@@ -466,7 +471,7 @@ def submit_assignment_answer(
             coins_awarded += all_correct_credited
             reward_requested_this_answer += all_correct_reward
         assignment.status = "completed"
-        completion.status = "completed" if correct_count > 0 else "failed"
+        completion.status = "completed" if (all_correct if task.task_type == "other" else correct_count > 0) else "failed"
         completion.completed_at = utcnow()
         completion.score = correct_count
         if completion.status == "completed":
