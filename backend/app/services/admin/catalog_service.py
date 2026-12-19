@@ -19,7 +19,7 @@ def item_view(db: Session, i: ShopItem) -> dict[str, Any]:
 
 
 def list_items(db: Session, category: str | None, is_active: bool | None) -> list[dict]:
-    conds = []
+    conds = [ShopItem.merch.is_(None)]
     if category:
         conds.append(ShopItem.category == category)
     if is_active is not None:
@@ -29,7 +29,7 @@ def list_items(db: Session, category: str | None, is_active: bool | None) -> lis
 
 def get_item(db: Session, item_id: int) -> ShopItem:
     i = db.get(ShopItem, item_id)
-    if i is None:
+    if i is None or i.merch:
         raise AppError(404, "ITEM_NOT_FOUND", "Товар не найден")
     return i
 

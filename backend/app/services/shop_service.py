@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core import game_config as gc
 from app.core.errors import ITEM_ALREADY_OWNED, AppError
-from app.models import CoinTransaction, ShopItem, ShopPurchase, UserInventory
+from app.models import User, CoinTransaction, ShopItem, ShopPurchase, UserInventory
 from app.services import coin_service
 from app.services.locks import lock_user
 
@@ -34,7 +34,7 @@ def owned_item_ids(db: Session, user_id: int) -> set[int]:
 
 
 def list_items(db: Session, user_id: int, category: str | None) -> list[dict]:
-    stmt = select(ShopItem).where(ShopItem.is_active.is_(True))
+    stmt = select(ShopItem).where(ShopItem.is_active.is_(True), ShopItem.merch.is_(None))
     if category:
         stmt = stmt.where(ShopItem.category == category)
     items = db.execute(stmt.order_by(ShopItem.price, ShopItem.id)).scalars().all()
@@ -60,7 +60,9 @@ def _replay(db: Session, user_id: int, tx: CoinTransaction) -> PurchaseResult:
     purchase = db.execute(select(ShopPurchase).where(ShopPurchase.transaction_id == tx.id)).scalar_one()
     if purchase.user_id != user_id:
         raise AppError(409, "IDEMPOTENCY_KEY_CONFLICT", "Idempotency-Key уже использован")
-    inv = db.execute(select(UserInventory).where(UserInventory.purchase_id == purchase.id)).scalar_one()
+    inv = db.scalar(select(UserInventory).where(UserInventory.purchase_id == purchase.id))
+    if inv is None:
+        raise AppError(409, "INVENTORY_REVOKED", "Предмет ранее куплен и отозван")
     item = db.get(ShopItem, purchase.shop_item_id)
     balance = coin_service.get_or_create_wallet(db, user_id).balance
     return PurchaseResult(item, inv, purchase, balance, True)
@@ -75,11 +77,10 @@ def purchase(db: Session, user_id: int, shop_item_id: int, idempotency_key: str 
             result = _replay(db, user_id, existing)
             if result.item.id != shop_item_id:
                 raise AppError(409, "IDEMPOTENCY_KEY_CONFLICT", "Idempotency-Key уже использован для другого товара")
-            db.commit()
             return result
 
     item = db.get(ShopItem, shop_item_id)
-    if item is None or not item.is_active:
+    if item is None or not item.is_active or item.office_id not in (None, db.get(User, user_id).office_id):
         raise AppError(404, "ITEM_NOT_FOUND", "Товар не найден или недоступен")
     if shop_item_id in owned_item_ids(db, user_id):
         raise AppError(409, ITEM_ALREADY_OWNED, "Предмет уже есть в инвентаре")
@@ -106,7 +107,7 @@ def purchase(db: Session, user_id: int, shop_item_id: int, idempotency_key: str 
         is_equipped=False,
     )
     db.add(inv)
-    db.commit()
+    db.flush()
     db.refresh(inv)
     balance = coin_service.get_or_create_wallet(db, user_id).balance
     return PurchaseResult(item, inv, purchase_row, balance, False)

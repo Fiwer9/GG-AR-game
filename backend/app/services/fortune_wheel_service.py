@@ -110,21 +110,28 @@ def prize_usage(db: Session, prize: WheelPrizeSettings) -> int:
 
 def _available_prizes(db: Session, user_id: int, cfg: WheelSettings) -> list[WheelPrizeSettings]:
     owned = set(db.execute(select(UserInventory.shop_item_id).where(UserInventory.user_id == user_id)).scalars())
+    office_id = db.get(User, user_id).office_id
     result = []
     for p in cfg.prizes:
         if not p.is_active:
             continue
         if p.quantity_limit is not None and prize_usage(db, p) >= p.quantity_limit:
             continue
+        if p.type == "physical" and p.shop_item_id is not None:
+            item = db.get(ShopItem, p.shop_item_id)
+            if (not item or not item.is_active or not item.merch or item.merch["stock"] <= 0
+                    or item.office_id not in (None, office_id)):
+                continue
         if p.type == "shop_item":
             if p.shop_item_id is None:
                 candidates = db.scalars(select(ShopItem.id).where(
-                    ShopItem.is_active, ShopItem.id.not_in(owned), ShopItem.price > 0)).all()
+                    ShopItem.is_active, ShopItem.merch.is_(None), ShopItem.office_id.is_(None),
+                    ShopItem.id.not_in(owned), ShopItem.price > 0)).all()
                 if candidates:
                     result.append(p.model_copy(update={"shop_item_id": _rng.choice(candidates)}))
                 continue
             item = db.get(ShopItem, p.shop_item_id)
-            if item is None or not item.is_active or p.shop_item_id in owned:
+            if item is None or not item.is_active or item.merch or item.office_id not in (None, office_id) or p.shop_item_id in owned:
                 continue
         result.append(p)
     return result
@@ -170,7 +177,7 @@ def _response(event: ActivityEvent, balance: int, replayed: bool) -> dict[str, A
         "price_paid": m["price_paid"],
         "prize": m["prize"],
         "delivery_status": m.get("delivery_status"),
-        "balance": balance,
+        "balance": m.get("balance_after", balance),
         "spun_at": event.occurred_at,
         "replayed": replayed,
     }
@@ -202,8 +209,12 @@ def spin(db: Session, user_id: int, request_id: str) -> dict[str, Any]:
     spin_number = spins + 1
     price = cfg.price_for(_price_index(db, user_id))
 
-    # Serialize stock checks across employees.
+    # Serialize the wheel and lock physical SKUs in ID order against purchases.
     db.execute(select(func.pg_advisory_xact_lock(718202612)))
+    sku_ids = {p.shop_item_id for p in cfg.prizes if p.type == "physical" and p.shop_item_id}
+    if sku_ids:
+        list(db.scalars(select(ShopItem).where(ShopItem.id.in_(sku_ids)).order_by(ShopItem.id)
+                        .with_for_update().execution_options(populate_existing=True)))
     prizes = _available_prizes(db, user_id, cfg)
     if not prizes:
         raise AppError(409, SPIN_NOT_AVAILABLE, "Нет доступных призов")
@@ -235,6 +246,10 @@ def spin(db: Session, user_id: int, request_id: str) -> dict[str, Any]:
         inventory_id = inv.id
     elif prize.type == "physical":
         delivery_status = "pending"
+        if prize.shop_item_id:
+            item = db.get(ShopItem, prize.shop_item_id)
+            item.merch = item.merch | {"stock": item.merch["stock"] - 1,
+                                      "revision": item.merch["revision"] + 1}
 
     event = ActivityEvent(
         user_id=user_id,
@@ -245,6 +260,7 @@ def spin(db: Session, user_id: int, request_id: str) -> dict[str, Any]:
             "spin_number": spin_number,
             "local_date": _calendar(db, user_id)[0].isoformat(),
             "price_paid": price,
+            "balance_after": coin_service.get_or_create_wallet(db, user_id).balance,
             "prize": {"id": prize.id, "type": prize.type, "value": prize.value, "label": prize.label,
                       "section": prize.section, "shop_item_id": prize.shop_item_id, "resets_price": prize.resets_price or prize.id in ("hoodie", "day_off", "parking")},
             "spend_transaction_id": spend_tx.id if spend_tx else None,
@@ -265,9 +281,10 @@ def spin(db: Session, user_id: int, request_id: str) -> dict[str, Any]:
     return _response(event, balance, False)
 
 
-def user_summary(db: Session, user_id: int) -> dict[str, Any]:
+def user_summary(db: Session, user_id: int, within=lambda column: ()) -> dict[str, Any]:
     events = db.execute(
-        select(ActivityEvent).where(ActivityEvent.user_id == user_id, ActivityEvent.event_type == EVENT_TYPE)
+        select(ActivityEvent).where(ActivityEvent.user_id == user_id, ActivityEvent.event_type == EVENT_TYPE,
+                                    *within(ActivityEvent.occurred_at))
     ).scalars().all()
     prizes = [e.event_metadata.get("prize", {}) for e in events]
     return {
@@ -288,13 +305,22 @@ DELIVERY_STATUSES = ("pending", "delivered", "cancelled")
 
 def set_delivery_status(db: Session, spin_id: int, status: str) -> tuple[ActivityEvent, str | None]:
     """Статус выдачи реального приза (администратор). Возвращает событие и прежний статус."""
-    event = db.get(ActivityEvent, spin_id)
+    event = db.scalar(select(ActivityEvent).where(ActivityEvent.id == spin_id).with_for_update())
     if event is None or event.event_type != EVENT_TYPE:
         raise AppError(404, "SPIN_NOT_FOUND", "Вращение не найдено")
     meta = dict(event.event_metadata or {})
     if meta.get("prize", {}).get("type") != "physical":
         raise AppError(409, "NOT_A_PHYSICAL_PRIZE", "Статус выдачи есть только у реальных призов")
     previous = meta.get("delivery_status")
+    if previous == status:
+        return event, previous
+    if previous != "pending" or status == "pending":
+        raise AppError(409, "INVALID_DELIVERY_TRANSITION", "Статус выдачи уже окончательный")
+    if status == "cancelled" and meta["prize"].get("shop_item_id"):
+        item = db.scalar(select(ShopItem).where(ShopItem.id == meta["prize"]["shop_item_id"]).with_for_update())
+        if item and item.merch:
+            item.merch = item.merch | {"stock": item.merch["stock"] + 1,
+                                      "revision": item.merch["revision"] + 1}
     meta["delivery_status"] = status
     meta["delivery_updated_at"] = utcnow().isoformat()
     event.event_metadata = meta

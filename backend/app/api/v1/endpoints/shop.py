@@ -1,3 +1,8 @@
+from fastapi.encoders import jsonable_encoder
+from app.models.shop_purchase import PurchaseReceipt
+from app.core.errors import AppError
+from app.services import merch_service
+from app.services.locks import lock_user
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Response, status
@@ -48,6 +53,25 @@ def purchase(
     response: Response,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=100)] = None,
 ) -> dict:
+    user = lock_user(db, user.id)
+    receipt = db.get(PurchaseReceipt, (user.id, idempotency_key)) if idempotency_key else None
+    if receipt:
+        if receipt.response["shop_item_id"] != data.shop_item_id:
+            raise AppError(409, "IDEMPOTENCY_KEY_CONFLICT", "Ключ уже использован для другого товара")
+        response.status_code = 200
+        return receipt.response | {"replayed": True}
+    item = db.get(ShopItem, data.shop_item_id)
+    if item and item.merch:
+        result = merch_service.buy(db, user, item, idempotency_key)
+    else:
+        result = digital_purchase(data, user, db, response, idempotency_key)
+    if idempotency_key:
+        db.add(PurchaseReceipt(user_id=user.id, key=idempotency_key, response=jsonable_encoder(result)))
+    db.commit()
+    return result
+
+
+def digital_purchase(data, user, db, response, idempotency_key):
     r = shop_service.purchase(db, user.id, data.shop_item_id, idempotency_key)
     if r.replayed:
         response.status_code = status.HTTP_200_OK

@@ -154,7 +154,7 @@ def debit(
     return tx
 
 
-def adjust(db: Session, user_id: int, amount: int, *, reason: str, admin_id: int) -> CoinTransaction:
+def adjust(db: Session, user_id: int, amount: int, *, reason: str, admin_id: int, idempotency_key: str | None = None) -> CoinTransaction:
     """Ручная корректировка администратором (transaction_type='adjustment').
 
     Положительная сумма — начисление, отрицательная — списание; баланс не может
@@ -173,6 +173,7 @@ def adjust(db: Session, user_id: int, amount: int, *, reason: str, admin_id: int
         reason=reason,
         source_type=gc.SOURCE_ADMIN_ADJUSTMENT,
         source_id=admin_id,
+        idempotency_key=idempotency_key,
     )
     wallet.balance += amount
     db.add(tx)

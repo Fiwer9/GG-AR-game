@@ -35,7 +35,8 @@ class PurchaseResponse(BaseModel):
     shop_item_id: int
     price_paid: int
     balance: int
-    inventory_item: InventoryItemResponse
+    inventory_item: InventoryItemResponse | None
+    delivery_status: str | None = None
     replayed: bool
 
 
