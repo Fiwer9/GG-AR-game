@@ -41,7 +41,7 @@ def office_entry_qr_codes(admin: AdminUser, db: DbSession) -> list[dict]:
 
 @router.get("/offices")
 def list_offices(admin: AdminUser, db: DbSession) -> list[dict]:
-    return org_service.list_offices(db)
+    return [o for o in org_service.list_offices(db) if not admin.office_id or o["id"] == admin.office_id]
 
 
 @router.post("/offices", status_code=status.HTTP_201_CREATED)

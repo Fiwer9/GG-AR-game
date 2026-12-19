@@ -1,7 +1,8 @@
+from app.schemas.admin import AdminUserView
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Header, Query, status
 
 from app.core.dependencies import AdminUser, DbSession, Limit, Offset
 from app.schemas.admin import (
@@ -13,6 +14,7 @@ from app.schemas.admin import (
     WorkdaysUpsert,
 )
 from app.schemas.common import Page
+from app.schemas.user import StatisticsResponse
 from app.schemas.wallet import CoinTransactionResponse
 from app.services import audit_service, coin_service, game_service, hierarchy_service, user_service
 from app.services.admin import attendance_admin_service, users_service
@@ -21,12 +23,15 @@ from app.utils.time import daterange
 router = APIRouter(prefix="/users", tags=["Admin: users"])
 
 
-@router.get("", response_model=Page[dict])
+@router.get("", response_model=Page[AdminUserView])
 def list_users(
     admin: AdminUser, db: DbSession, limit: Limit = 50, offset: Offset = 0,
     q: Annotated[str | None, Query(max_length=100)] = None, role: str | None = None,
     department_id: int | None = None, office_id: int | None = None, is_active: bool | None = None,
 ) -> dict:
+    if admin.office_id and office_id not in (None, admin.office_id):
+        return {"items": [], "total": 0, "limit": limit, "offset": offset}
+    office_id = admin.office_id or office_id
     items, total = users_service.list_users(db, limit=limit, offset=offset, q=q, role=role,
                                             department_id=department_id, office_id=office_id, is_active=is_active)
     return {"items": items, "total": total, "limit": limit, "offset": offset}
@@ -60,7 +65,7 @@ def reset_password(user_id: int, data: PasswordReset, admin: AdminUser, db: DbSe
     users_service.reset_password(db, admin, user_id, data.password)
 
 
-@router.get("/{user_id}/statistics")
+@router.get("/{user_id}/statistics", response_model=StatisticsResponse)
 def user_statistics(user_id: int, admin: AdminUser, db: DbSession) -> dict:
     return user_service.statistics(db, users_service.get_user(db, user_id))
 
@@ -81,9 +86,21 @@ def user_wallet(user_id: int, admin: AdminUser, db: DbSession, limit: Limit = 50
 
 
 @router.post("/{user_id}/coin-adjustments", status_code=status.HTTP_201_CREATED)
-def adjust_balance(user_id: int, data: CoinAdjustment, admin: AdminUser, db: DbSession) -> dict:
+def adjust_balance(user_id: int, data: CoinAdjustment, admin: AdminUser, db: DbSession,
+                   idempotency_key: str | None = Header(None, min_length=1, max_length=100)) -> dict:
+    from app.core.errors import AppError
+    from app.services.locks import lock_user
     users_service.get_user(db, user_id)
-    tx = coin_service.adjust(db, user_id, data.amount, reason=data.reason, admin_id=admin.id)
+    lock_user(db, user_id)
+    key = f"adjust:{admin.id}:{user_id}:{idempotency_key}" if idempotency_key else None
+    tx = coin_service.find_by_key(db, key) if key else None
+    if tx:
+        if tx.amount != data.amount or tx.reason != data.reason:
+            raise AppError(409, "IDEMPOTENCY_KEY_CONFLICT", "Ключ уже использован для другой корректировки")
+        return {"transaction": CoinTransactionResponse.model_validate(tx).model_dump(),
+                "balance": coin_service.get_or_create_wallet(db, user_id).balance}
+    tx = coin_service.adjust(db, user_id, data.amount, reason=data.reason, admin_id=admin.id,
+                             idempotency_key=key)
     audit_service.log(db, admin.id, "coins_adjusted", "user", user_id,
                       {"amount": data.amount, "transaction_id": tx.id}, data.reason)
     db.commit()

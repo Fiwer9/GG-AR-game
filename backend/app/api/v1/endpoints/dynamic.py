@@ -39,7 +39,7 @@ def enroll(office_id: int, admin: AdminUser, db: DbSession, response: Response):
 @router.get("/admin/qr-devices")
 def devices(admin: AdminUser, db: DbSession):
     return [{"id": d.id, "office_id": d.office_id, "active": d.active, "last_seen": d.last_seen}
-            for d in db.scalars(select(QrDevice))]
+            for d in db.scalars(select(QrDevice).where(*((QrDevice.office_id == admin.office_id,) if admin.office_id else ())))]
 
 
 @router.delete("/admin/qr-devices/{device_id}", status_code=204)

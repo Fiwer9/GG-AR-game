@@ -3,6 +3,7 @@
 Без новой таблицы: записи хранятся в activity_events с event_type 'admin.<action>'
 (user_id — администратор, metadata — объект, изменения и причина).
 """
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any
 
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models import ActivityEvent, User
 
 PREFIX = "admin."
+request_context: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 
 def log(
@@ -29,6 +31,7 @@ def log(
         user_id=admin_id,
         event_type=f"{PREFIX}{action}",
         event_metadata=jsonable_encoder({
+            "request_id": request_context.get(),
             "target_type": target_type,
             "target_id": target_id,
             "details": details or {},
@@ -82,6 +85,7 @@ def list_entries(
             "admin_id": e.user_id,
             "admin_email": email,
             "action": e.event_type[len(PREFIX):],
+            "request_id": m.get("request_id"),
             "target_type": m.get("target_type"),
             "target_id": m.get("target_id"),
             "details": m.get("details") or {"changes": m.get("changes")},

@@ -243,3 +243,66 @@ class SettingsPatch(BaseModel):
     cooldown_days: dict | None = None
     fortune_wheel: dict | None = None
     reason: str | None = Field(default=None, max_length=500)
+
+
+class NamedReference(BaseModel):
+    id: int
+    name: str
+
+
+class AdminUserView(BaseModel):
+    id: int
+    email: EmailStr
+    first_name: str
+    last_name: str
+    patronymic: str | None
+    role: Role
+    is_active: bool
+    department: NamedReference | None
+    office: NamedReference | None
+    managed_department_ids: list[int]
+    balance: int
+    created_at: datetime
+
+
+class TaskOptionView(BaseModel):
+    id: int
+    text: str
+    is_correct: bool
+    position: int
+
+
+class AdminQuestionView(BaseModel):
+    id: int
+    text: str
+    question_type: str
+    position: int
+    options: list[TaskOptionView]
+
+
+class LinkedPointView(NamedReference):
+    office_id: int
+    zone_name: str | None
+    link_active: bool
+    route_step: int | None
+
+
+class RepeatRuleView(BaseModel):
+    cooldown_days: float
+    max_completions_per_day: int | None
+
+
+class AdminTaskView(BaseModel):
+    id: int
+    title: str
+    description: str | None
+    task_type: TaskType
+    lifecycle: str
+    presentation: Presentation | None
+    reward_coins: int
+    is_active: bool
+    created_at: datetime
+    repeat_rule: RepeatRuleView | None
+    questions: list[AdminQuestionView]
+    game_points: list[LinkedPointView]
+    assignments_count: int

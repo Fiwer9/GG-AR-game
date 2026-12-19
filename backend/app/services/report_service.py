@@ -174,6 +174,8 @@ def users_summary(
     weeks = _weeks(date_from, date_to)
     today = business_today()
     result = []
+    from app.services import attendance_metrics
+    from app.services.schedule import zone
     for u, d in users:
         vs = visits.get(u.id, [])
         days = {x[0] for x in vs}
@@ -190,6 +192,7 @@ def users_summary(
                 missed += 1
         earned, spent = coins.get(u.id, (0, 0))
         result.append({
+            **attendance_metrics.attendance(db, u, date_from, date_to, zone(db, u)),
             "user_id": u.id, "full_name": _full_name(u), "email": u.email,
             "department": d.name if d else None, "is_active": u.is_active,
             "visits_count": len(vs), "participation_days": len(days),
@@ -298,6 +301,8 @@ def to_csv(rows: Iterable[dict[str, Any]], columns: list[tuple[str, str]]) -> by
         values = []
         for key, _ in columns:
             v = row.get(key)
+            if isinstance(v, str) and (v.lstrip().startswith(("=", "+", "-", "@")) or v.startswith(("\t", "\r", "\n"))):
+                v = "'" + v
             values.append(v.isoformat() if hasattr(v, "isoformat") else ("" if v is None else v))
         writer.writerow(values)
     return ("﻿" + buf.getvalue()).encode("utf-8")

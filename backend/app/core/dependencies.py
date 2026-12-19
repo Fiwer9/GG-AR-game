@@ -90,5 +90,48 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 
 
-AdminUser = Annotated[User, Depends(require_roles("admin"))]
-ManagerUser = Annotated[User, Depends(require_roles("manager", "admin"))]
+def office_admin(request: Request, db: DbSession, user: Annotated[User, Depends(require_roles("admin"))]) -> User:
+    from app.core.config import settings
+    from app.models import GamePoint, OfficeVisit, QrDevice
+    if user.office_id is None:
+        if settings.global_admin_enabled:
+            return user
+        raise AppError(403, "OFFICE_REQUIRED", "Администратору нужен закреплённый офис")
+    path = request.url.path.removeprefix("/api/v1/admin")
+    params = request.path_params
+    targets = {"user_id": User, "point_id": GamePoint, "visit_id": OfficeVisit, "device_id": QrDevice}
+    for key, model in targets.items():
+        if key in params:
+            raw_id = str(params[key])
+            if not raw_id.isascii() or not raw_id.isdigit() or len(raw_id) > 10 or int(raw_id) > 2147483647:
+                raise AppError(422, "INVALID_ID", "Некорректный идентификатор")
+            target_id = int(raw_id)
+            if request.method != "GET":
+                target = db.get(model, target_id, with_for_update=True)
+            else:
+                target = db.get(model, target_id)
+            if not target or target.office_id != user.office_id:
+                raise AppError(404, "NOT_FOUND", "Объект недоступен в этом офисе")
+            if model is User and request.method == "PATCH" and path == f"/users/{target.id}":
+                raise AppError(403, "GLOBAL_ADMIN_REQUIRED", "Изменение доступа выполняет администратор системы")
+            return user
+    if "office_id" in params and str(params["office_id"]) == str(user.office_id):
+        return user
+    if path in {"/reports/metrics", "/achievements", "/deliveries"} or path.startswith(("/achievements/", "/deliveries/")):
+        return user
+    if path == "/office-visits" and request.method == "POST":
+        return user
+    if path in {"/users", "/offices", "/reports/visits", "/reports/users-summary", "/office-visits", "/qr-devices"} and request.method == "GET":
+        return user
+    raise AppError(403, "GLOBAL_ADMIN_REQUIRED", "Операция доступна администратору системы")
+
+
+def manager_scope(user: Annotated[User, Depends(require_roles("manager", "admin"))]) -> User:
+    from app.core.config import settings
+    if user.role == "admin" and user.office_id is None and not settings.global_admin_enabled:
+        raise AppError(403, "OFFICE_REQUIRED", "Администратору нужен закреплённый офис")
+    return user
+
+
+AdminUser = Annotated[User, Depends(office_admin)]
+ManagerUser = Annotated[User, Depends(manager_scope)]

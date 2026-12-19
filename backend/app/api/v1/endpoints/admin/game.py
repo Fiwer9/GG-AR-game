@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, Response, status
 from app.api.v1.endpoints.admin.common import qr_response
 from app.core.dependencies import AdminUser, DbSession
 from app.schemas.admin import (
+    AdminTaskView,
     GamePointCreate,
     GamePointUpdate,
     RoutePointsRequest,
@@ -45,23 +46,23 @@ def point_qr_image(point_id: int, admin: AdminUser, db: DbSession,
     return qr_response(p.qr_code, format, f"game-point-{p.id}")
 
 
-@router.get("/tasks")
+@router.get("/tasks", response_model=list[AdminTaskView])
 def list_tasks(admin: AdminUser, db: DbSession, task_type: str | None = None,
                is_active: bool | None = None, q: str | None = None) -> list[dict]:
     return svc.list_tasks(db, task_type, is_active, q)
 
 
-@router.post("/tasks", status_code=status.HTTP_201_CREATED)
+@router.post("/tasks", status_code=status.HTTP_201_CREATED, response_model=AdminTaskView)
 def create_task(data: TaskCreate, admin: AdminUser, db: DbSession) -> dict:
     return svc.task_view(db, svc.create_task(db, admin, data.model_dump()))
 
 
-@router.get("/tasks/{task_id}")
+@router.get("/tasks/{task_id}", response_model=AdminTaskView)
 def get_task(task_id: int, admin: AdminUser, db: DbSession) -> dict:
     return svc.task_view(db, svc.get_task(db, task_id))
 
 
-@router.patch("/tasks/{task_id}")
+@router.patch("/tasks/{task_id}", response_model=AdminTaskView)
 def update_task(task_id: int, data: TaskUpdate, admin: AdminUser, db: DbSession) -> dict:
     return svc.task_view(db, svc.update_task(db, admin, task_id, data.model_dump(exclude_unset=True)))
 
@@ -83,14 +84,14 @@ def unlink_task(task_id: int, point_id: int, admin: AdminUser, db: DbSession) ->
     svc.unlink_task(db, admin, task_id, point_id)
 
 
-@router.put("/tasks/{task_id}/route-points")
+@router.put("/tasks/{task_id}/route-points", response_model=AdminTaskView)
 def set_route_points(task_id: int, data: RoutePointsRequest, admin: AdminUser, db: DbSession) -> dict:
     """Шаги маршрута в заданном порядке."""
     svc.set_route_points(db, admin, task_id, data.game_point_ids)
     return svc.task_view(db, svc.get_task(db, task_id))
 
 
-@router.post("/tasks/{task_id}/versions", status_code=201)
+@router.post("/tasks/{task_id}/versions", status_code=201, response_model=AdminTaskView)
 def new_version(task_id: int, admin: AdminUser, db: DbSession) -> dict:
     """Copy content to a detached draft. Old assignments keep the original task."""
     original = svc.task_view(db, svc.get_task(db, task_id))

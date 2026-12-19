@@ -44,6 +44,8 @@ SUMMARY_COLUMNS = [
     ("user_id", "ID сотрудника"), ("full_name", "Сотрудник"), ("email", "Email"), ("department", "Отдел"),
     ("visits_count", "Посещений"), ("participation_days", "Дней участия"),
     ("office_time_seconds", "Время в офисе, сек"), ("open_visits", "Незакрытых визитов"),
+    ("attendance_percent", "Посещаемость, %"), ("attended_days", "Посещённые рабочие дни"),
+    ("eligible_days", "Плановые рабочие дни"),
     ("missing_exits", "Без выхода"), ("penalty_coins", "Штрафы"), ("refunded_coins", "Возвраты"),
     ("weeks_without_visit", "Недель без посещений"), ("weeks_without_visit_excused", "Недель без посещений (уваж.)"),
     ("coins_earned", "Получено коинов"), ("coins_spent", "Потрачено коинов"),
