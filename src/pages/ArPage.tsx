@@ -1,259 +1,480 @@
-import { useState } from "react"
-import { Link } from "react-router-dom"
-import {
-  blitzQuestions,
-  regularQuestion,
-  routeStops,
-  specialQuestion,
-  type QuizQuestion,
-} from "../data/mock"
-import { IconCheck, IconQr } from "../icons"
-import { useAppState } from "../context"
+import { useState, useEffect, useRef } from "react"
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
+import { useMutation } from "@tanstack/react-query"
+import { api, cache, useData, useMe, date, type S } from "../api/client"
+import { Camera } from "../components/Camera"
+import { Character } from "../components/Character"
+import { Burst, Pixel } from "../components/Effects"
+import { preloadPoses, type Look, type Pose } from "../character"
+import { Loading } from "../components/Layout"
+import { IconQr, IconCoin } from "../icons"
 
-type ArMode = "question" | "blitz" | "special" | "route"
-
-const titles: Record<ArMode, string> = {
-  question: "Обычный вопрос",
-  blitz: "Блиц",
-  special: "Особый вопрос",
-  route: "Маршрут по офису",
+type Visit = { event: string; occurred_at: string; replayed: boolean; visit: S["OfficeVisitResponse"] }
+type Assignment = S["AssignmentView"]
+type Result = S["SubmitAnswerResponse"]
+type Step = S["RouteStepResult"]
+type Presentation = {
+  theme?: string
+  object_id?: string
+  show_avatar?: boolean
+  effect?: string
+  stages?: { hint?: string; instruction?: string }[]
 }
-
-export function ArPage({ mode }: { mode: ArMode }) {
+const modes: Record<string, string> = {
+  question: "Вопрос",
+  blitz: "Блиц",
+  route: "Маршрут",
+  other: "Особое задание",
+}
+const assignmentPath = (id: number) => "/game/assignments/" + id
+function updateGame(a: Assignment) {
+  const path = assignmentPath(a.id)
+  cache.setQueryData([path], a)
+  void cache.invalidateQueries({ predicate: (q) => q.queryKey[0] !== path })
+}
+function reward(value: { coins_awarded: number; bonus_awarded: number }) {
+  return value.coins_awarded + value.bonus_awarded
+}
+function ObjectIcon({ kind, name }: { kind?: string; name: string }) {
+  const item =
+    kind ||
+    (/кофе/i.test(name) ? "coffee" : /библиот/i.test(name) ? "book" : /отдых/i.test(name) ? "phones" : "coin")
+  return <Pixel kind={item} />
+}
+function Frame({ title, back = "/" }: { title: string; back?: string }) {
   return (
-    <div className="page ar-page">
-      <div className="ar-switch">
-        {(
-          [
-            ["question", "/ar-question"],
-            ["blitz", "/ar-blitz"],
-            ["special", "/ar-special"],
-            ["route", "/ar-route"],
-          ] as const
-        ).map(([id, to]) => (
-          <Link key={id} to={to} className={id === mode ? "segment active" : "segment"}>
-            {titles[id]}
-          </Link>
-        ))}
-      </div>
-      <div className="ar-phone">
-        {mode === "route" ? <RouteGame /> : <Quiz key={mode} mode={mode} />}
-      </div>
-    </div>
+    <header className="scene-top">
+      <span>{title}</span>
+      <Link to={back} aria-label="Закрыть">
+        ×
+      </Link>
+    </header>
   )
 }
-
-function Quiz({ mode }: { mode: Exclude<ArMode, "route"> }) {
-  const questions = mode === "blitz" ? blitzQuestions : mode === "special" ? [specialQuestion] : [regularQuestion]
-  const { addCoins, office } = useAppState()
-  const [step, setStep] = useState(0)
-  const [picked, setPicked] = useState<number | null>(null)
-  const [score, setScore] = useState(0)
-  const [done, setDone] = useState(false)
-  const [seconds, setSeconds] = useState(mode === "blitz" ? 20 : 45)
-  const [opened, setOpened] = useState(false)
-  const question = questions[Math.min(step, questions.length - 1)]
-
-  function tick() {
-    setSeconds((current) => (current > 0 ? current - 1 : 0))
-  }
-
-  function choose(index: number) {
-    if (picked !== null || done) return
-    setPicked(index)
-    const correct = index === question.correct
-    if (correct) {
-      setScore((value) => value + question.reward)
-      addCoins(question.reward)
-    }
-  }
-
-  function next() {
-    if (step + 1 >= questions.length) {
-      setDone(true)
+export function ScanPage() {
+  const { pointId } = useParams(),
+    [search] = useSearchParams(),
+    route = Number(search.get("route")),
+    go = useNavigate()
+  const reticle = useRef<HTMLDivElement>(null)
+  const [code, recognize] = useState(""),
+    [hint, showHint] = useState(false)
+  const scan = useMutation({
+    mutationFn: async (qr_code: string) => {
+      if (qr_code.startsWith("GGAR1.") && (route || pointId))
+        throw Error("Это код посещения офиса. Наведите камеру на код игровой точки.")
+      if (!route && qr_code.startsWith("GGAR1.")) return api<Visit>("/visits/scan", "POST", { qr_code })
+      const res = await api<S["ScanResponse"]>(
+        route ? "/game-routes/" + route + "/scan" : "/game-points/scan",
+        "POST",
+        { qr_code },
+      )
+      if (
+        pointId &&
+        !res.route_step &&
+        res.assignment?.game_point &&
+        String(res.assignment.game_point.id) !== pointId
+      ) {
+        void cache.invalidateQueries()
+        throw Error("Отсканирована другая точка. Её задание доступно на главной.")
+      }
+      if (!res.assignment) throw Error("Для этой точки сейчас нет задания.")
+      return res
+    },
+    onSuccess: (r) => {
+      if ("visit" in r) {
+        void cache.invalidateQueries()
+        return
+      }
+      if (!r.assignment) return
+      updateGame(r.assignment)
+      go("/ar/" + r.assignment.id, { replace: true, state: { step: r.route_step } })
+    },
+  })
+  const searching = scan.isIdle && !code
+  useEffect(() => {
+    if (!searching) return
+    const timer = setTimeout(() => showHint(true), 7500)
+    return () => clearTimeout(timer)
+  }, [searching])
+  function submit(data: string) {
+    if (route) {
+      recognize(data)
       return
     }
-    setStep((value) => value + 1)
-    setPicked(null)
-    setSeconds(mode === "blitz" ? 20 : 45)
+    scan.mutate(data)
   }
-
-  if (!opened) {
-    const intro =
-      mode === "blitz"
-        ? { title: "Блиц", text: "Ответь на 3 вопроса. На каждый даётся немного времени.", action: "Начать блиц" }
-        : mode === "special"
-          ? { title: "Особый вопрос", text: "Одна задача с повышенной наградой.", action: "Начать" }
-          : { title: "Сканируйте QR-код", text: "Наведите камеру на QR-код у стеллажа.", action: "Сканировать тестовый QR" }
-    return (
-      <section className="ar-sheet">
-        <header className="ar-head">
-          <Link to="/" aria-label="Назад">
-            ‹
-          </Link>
-          <span>AR · {mode === "question" ? "Сканер" : titles[mode]}</span>
-        </header>
-        <div className="qr-frame" aria-hidden="true">
-          <span />
-        </div>
-        <h1>{intro.title}</h1>
-        <p>{intro.text}</p>
-        {office !== "in" ? <p className="wheel-alert">Вне офиса это демо: камеры нет, награда фиктивная.</p> : null}
-        <button className="btn btn-red" type="button" onClick={() => setOpened(true)}>
-          {intro.action}
-        </button>
-      </section>
-    )
+  function reset() {
+    recognize("")
+    showHint(false)
+    scan.reset()
   }
-
+  const visit = scan.data && "visit" in scan.data ? scan.data : null
+  const back = route ? "/ar/" + route : "/"
   return (
-    <section className="card ar-card">
-      <header className="ar-head">
-        <div>
-          <p>AR</p>
-          <h1>{titles[mode]}</h1>
-        </div>
-        <button className="timer" type="button" onClick={tick}>
-          00:{String(seconds).padStart(2, "0")}
-        </button>
-      </header>
-      {done ? (
-        <div className="ar-result">
-          <h2>Готово</h2>
-          <p>
-            Начислено {score} Альфа-коинов. Камера и проверка QR появятся вместе с бэкендом.
-          </p>
-          <Link className="btn btn-red" to="/">
-            На главную
-          </Link>
-        </div>
-      ) : (
-        <QuestionBody question={question} picked={picked} onChoose={choose} onNext={next} />
+    <section className="camera scene scanner">
+      <Frame title={route ? "Следующая точка" : "Сканирование QR"} back={back} />
+      {searching && (
+        <>
+          <Camera scan={submit} reticle={reticle} />
+          <div className="reticle" ref={reticle}>
+            <i />
+          </div>
+        </>
       )}
-      <p className="scan-hint">
-        <IconQr /> Сканируйте QR-код на наклейке точки, когда будете на месте.
-      </p>
+      <div className="scene-sheet" aria-live="polite">
+        {searching ? (
+          <>
+            <h1>Наведите камеру на QR-код</h1>
+            <p>
+              {hint
+                ? "Поместите один код целиком в рамку. Оставьте немного места по краям."
+                : route
+                  ? "Поместите код следующей точки в рамку."
+                  : "Подойдёт код офиса или игровой точки."}
+            </p>
+          </>
+        ) : scan.isPending ? (
+          <h1>Проверяем код…</h1>
+        ) : scan.error ? (
+          <>
+            <h1>Не удалось отметить точку</h1>
+            <p role="alert">{scan.error.message}</p>
+            <button className="btn btn-red" onClick={reset}>
+              Сканировать снова
+            </button>
+          </>
+        ) : visit ? (
+          <>
+            <h1>
+              {visit.event === "entry" ? "Вход" : "Выход"}{" "}
+              {visit.replayed ? "уже отмечен" : "зарегистрирован"}
+            </h1>
+            <p>
+              {visit.visit.office.name} · {date(visit.occurred_at, visit.visit.office.timezone)}
+            </p>
+            <Link className="btn btn-red" to="/">
+              На главную
+            </Link>
+          </>
+        ) : code ? (
+          <>
+            <h1>Код распознан</h1>
+            <button className="btn btn-red" onClick={() => scan.mutate(code)}>
+              Отметить точку
+            </button>
+            <button className="btn btn-ghost" onClick={reset}>
+              Другой код
+            </button>
+          </>
+        ) : null}
+      </div>
     </section>
   )
 }
 
-function QuestionBody({
-  question,
-  picked,
-  onChoose,
-  onNext,
+function Reward({
+  value,
+  answer = false,
 }: {
-  question: QuizQuestion
-  picked: number | null
-  onChoose: (index: number) => void
-  onNext: () => void
+  answer?: boolean
+  value: Pick<Result, "coins_awarded" | "bonus_awarded">
 }) {
   return (
-    <div>
-      <h2>{question.prompt}</h2>
-      <div className="answers">
-        {question.answers.map((answer, index) => {
-          const state = picked === null ? "" : index === question.correct ? "right" : index === picked ? "wrong" : ""
-          return (
-            <button key={answer} className={`answer ${state}`} type="button" onClick={() => onChoose(index)}>
-              {answer}
-            </button>
-          )
-        })}
-      </div>
-      {picked !== null ? (
-        <button className="btn btn-red" type="button" onClick={onNext}>
-          Дальше
-        </button>
-      ) : null}
+    <div className="scene-reward">
+      <IconCoin />
+      <strong>+{value.coins_awarded}</strong> {answer ? "за ответ" : "за задание"}
+      {value.bonus_awarded > 0 && (
+        <>
+          <small>+{value.bonus_awarded} за первое успешное действие дня</small>
+          <small>Всего начислено: {reward(value)} Альфа-коинов</small>
+        </>
+      )}
     </div>
   )
 }
-
-function RouteGame() {
-  const { addCoins } = useAppState()
-  const [started, setStarted] = useState(false)
-  const [done, setDone] = useState<string[]>([])
-  const [rewarded, setRewarded] = useState(false)
-  const finished = done.length === routeStops.length
-
-  function toggle(id: string, reward: number) {
-    if (!started || done.includes(id)) return
-    setDone((current) => [...current, id])
-    addCoins(reward)
-  }
-
-  if (!started) {
-    return (
-      <section className="ar-sheet">
-        <header className="ar-head">
-          <Link to="/" aria-label="Назад">
-            ‹
-          </Link>
-          <span>0 из {routeStops.length}</span>
-        </header>
-        <div className="route-art" aria-hidden="true">
-          <b>А</b>
-          <i />
-          <i />
-        </div>
-        <h1>Маршрут по офису</h1>
-        <p>Найди три точки по подсказкам.</p>
-        <button className="btn btn-red" type="button" onClick={() => setStarted(true)}>
-          Начать маршрут
-        </button>
-      </section>
-    )
-  }
-
+function Summary({ a }: { a: Assignment }) {
+  const result = a.result
+  const total = result ? reward(result) : 0
   return (
-    <section className="card ar-card">
-      <header className="ar-head">
-        <div>
-          <p>AR</p>
-          <h1>Маршрут по офису</h1>
-        </div>
-        <span>
-          {done.length} из {routeStops.length}
-        </span>
-      </header>
-      <p>Отметка сейчас фиктивная: на месте её заменит сканирование QR.</p>
-      <ol className="route-list">
-        {routeStops.map((stop, index) => {
-          const complete = done.includes(stop.id)
-          const open = started && (index === 0 || done.includes(routeStops[index - 1].id))
-          return (
-            <li key={stop.id} className={complete ? "done" : ""}>
-              <span>{complete ? <IconCheck /> : index + 1}</span>
-              <div>
-                <strong>{stop.title}</strong>
-                <p>
-                  {stop.place} · +{stop.reward}
-                </p>
-              </div>
-              <button className="btn btn-red" type="button" disabled={!open || complete} onClick={() => toggle(stop.id, stop.reward)}>
-                {complete ? "Готово" : "Я на месте"}
-              </button>
-            </li>
-          )
-        })}
-      </ol>
-      {finished ? (
-        <button
-          className="btn btn-green"
-          type="button"
-          disabled={rewarded}
-          onClick={() => {
-            addCoins(10)
-            setRewarded(true)
-          }}
-        >
-          {rewarded ? "Бонус за маршрут получен" : "Забрать бонус +10"}
-        </button>
-      ) : null}
-      <Link className="text-link" to="/">
-        Вернуться на главную
+    <>
+      <h1>
+        {result?.status === "failed" || a.status === "failed" ? "Задание не выполнено" : "Задание завершено"}
+      </h1>
+      {!!a.questions?.length && (
+        <p>
+          Верных ответов: {a.questions.filter((q) => q.is_correct).length} из {a.questions.length}
+        </p>
+      )}
+      {a.route && (
+        <p>
+          Пройдено точек: {a.route.completed_steps} из {a.route.total_steps}
+        </p>
+      )}
+      {result && total > 0 ? <Reward value={result} /> : <p>Награда не начислена</p>}
+      <Link className="btn btn-red" to="/">
+        На главную
       </Link>
+      <Link className="scene-link" to="/activity">
+        История операций
+      </Link>
+    </>
+  )
+}
+
+export function ArPage() {
+  const id = Number(useParams().id),
+    url = assignmentPath(id)
+  const look = useMe().data!.ar_avatar as Look
+  const location = useLocation()
+  const [step, clearStep] = useState<Step | null>(location.state?.step ?? null)
+  const query = useData<Assignment>(url)
+  const [started, start] = useState(false),
+    [active, live] = useState(false),
+    [selection, select] = useState<{ id: number; option: number }>()
+  const [feedback, show] = useState<{ question: S["QuestionView"]; result: Result; selected: number }>()
+  const [found, find] = useState(false)
+  const [expired, expire] = useState(false)
+  const a = query.data
+  useEffect(() => {
+    preloadPoses(look)
+  }, [look])
+  useEffect(() => {
+    if (!a?.expires_at || a.status === "completed") return
+    const delay = Date.parse(a.expires_at) - Date.now()
+    const timer = setTimeout(
+      () => {
+        expire(true)
+        void cache.invalidateQueries({ queryKey: [url] })
+      },
+      Math.max(0, delay),
+    )
+    return () => clearTimeout(timer)
+  }, [a?.expires_at, a?.status, url])
+  const answer = useMutation({
+    mutationFn: ({ question, selected }: { question: S["QuestionView"]; selected: number }) =>
+      api<Result>(url + "/answers", "POST", { question_id: question.id, option_id: selected }),
+    onSuccess: (result, { question, selected }) => {
+      updateGame(result.assignment)
+      show({ question, result, selected })
+    },
+    onError: async (_err, { question }) => {
+      const refreshed = await query.refetch()
+      if (refreshed.data?.questions?.some((x) => x.id === question.id && x.selected_option_id != null)) {
+        select(undefined)
+        answer.reset()
+      }
+    },
+  })
+  if (!a)
+    return (
+      <div className="page">
+        <Loading query={query} />
+        <Link to="/">На главную</Link>
+      </div>
+    )
+  const done = a.status === "completed" || a.status === "failed",
+    ended = !done && (expired || a.status === "expired")
+  const config = (a.task.presentation ?? {}) as Presentation
+  const questions = a.questions ?? [],
+    q = feedback?.question ?? questions.find((x) => x.selected_option_id == null)
+  const choice = q && selection?.id === q.id ? selection.option : undefined
+  function choose(option?: number) {
+    select(q && option != null ? { id: q.id, option } : undefined)
+  }
+  const route = a.route,
+    next = route?.next_point,
+    info = config.stages?.[route?.completed_steps ?? 0]
+  const point = a.game_point?.name || a.task.title
+  const success = feedback
+    ? feedback.result.is_correct
+    : done
+      ? a.result?.status !== "failed" && a.status !== "failed"
+      : !!step?.accepted
+  const pose: Pose = ended
+    ? "wrong"
+    : feedback || done
+      ? success
+        ? "correct"
+        : "wrong"
+      : route && started
+        ? "search"
+        : step?.accepted
+          ? "correct"
+          : "idle"
+  const needsCamera = started && !done && !ended
+  const intro = !started && !done && !ended
+  const unlocked = active
+  const canPlay = needsCamera && unlocked
+  const showObject = canPlay && !feedback && (!route || !found)
+  function begin() {
+    start(true)
+    clearStep(null)
+  }
+  return (
+    <section className={"camera scene " + (needsCamera ? "live-scene" : "studio-scene")}>
+      {needsCamera && <Camera onActive={live} />}
+      <Frame title={modes[a.task.type] || "Задание"} />
+      <div className={"scene-stage" + (found ? " collected" : "")}>
+        {config.show_avatar !== false && <Character look={look} pose={pose} />}
+        {showObject &&
+          (route ? (
+            <button className="find-object" aria-label="Найти объект" onClick={() => find(true)}>
+              <ObjectIcon kind={config.object_id || "marker"} name={point} />
+            </button>
+          ) : (
+            <div className="scene-object">
+              <ObjectIcon kind={config.object_id} name={point} />
+            </div>
+          ))}
+        {success && !intro && <Burst effect={config.effect} />}
+      </div>
+      <div
+        className="scene-sheet"
+        key={ended ? "expired" : feedback ? "review" : done ? "result" : intro ? "intro" : (q?.id ?? "route")}
+      >
+        <Loading query={query} />
+        {ended ? (
+          <>
+            <h1>Время задания истекло</h1>
+            <p>Проверьте доступные точки на главной.</p>
+            <Link to="/" className="btn btn-red">
+              На главную
+            </Link>
+          </>
+        ) : feedback ? (
+          <section aria-live="polite" className="answer-review">
+            <h1 className={success ? "success" : "failure"}>{success ? "✓ Верно!" : "× Неверно"}</h1>
+            {feedback.question.options
+              .filter((o) => o.id === feedback.selected || o.id === feedback.result.correct_option_id)
+              .map((o) => (
+                <div
+                  key={o.id}
+                  className={"response " + (o.id === feedback.result.correct_option_id ? "correct" : "wrong")}
+                >
+                  {o.id === feedback.result.correct_option_id ? "✓ " : "× "}
+                  {o.text}
+                </div>
+              ))}
+            {feedback.result.already_submitted ? (
+              <p>Ответ уже был принят</p>
+            ) : reward(feedback.result) > 0 ? (
+              <Reward answer value={feedback.result} />
+            ) : (
+              <p>Без начисления коинов</p>
+            )}
+            {feedback.result.daily_limit_reached && <p>Достигнут дневной лимит начислений</p>}
+            <button
+              className="btn btn-red"
+              onClick={() => {
+                choose(undefined)
+                show(undefined)
+                answer.reset()
+              }}
+            >
+              {done ? "Итоги задания" : "Следующий вопрос"}
+            </button>
+          </section>
+        ) : done ? (
+          <Summary a={a} />
+        ) : intro ? (
+          <>
+            <small>{config.theme || point}</small>
+            <h1>{a.task.title}</h1>
+            <p>{a.task.description || "Для прохождения понадобится камера."}</p>
+            {step && (
+              <p role="status">
+                {step.already_completed ? "Эта точка уже отмечена" : "Точка отмечена"} ·{" "}
+                {route?.completed_steps} из {route?.total_steps}
+                {step.coins_awarded > 0 && " · +" + step.coins_awarded + " за точку"}
+                {step.bonus_awarded > 0 && " · +" + step.bonus_awarded + " бонус дня"}
+              </p>
+            )}
+            {questions.some((x) => x.selected_option_id != null) && (
+              <p>
+                Сохранено ответов: {questions.filter((x) => x.selected_option_id != null).length} из{" "}
+                {questions.length}
+              </p>
+            )}
+            <button className="btn btn-red" onClick={() => begin()}>
+              {a.status === "in_progress" ? "Продолжить" : "Начать с камерой"}
+            </button>
+          </>
+        ) : !unlocked ? (
+          <h1>Подключаем камеру…</h1>
+        ) : route && next ? (
+          <>
+            <small>
+              Этап {route.completed_steps + 1} из {route.total_steps}
+            </small>
+            <ol className="route-steps">
+              {route.points.map((p, i) => (
+                <li
+                  key={i}
+                  aria-current={i === route.completed_steps ? "step" : undefined}
+                  className={p.completed ? "finished" : ""}
+                >
+                  <b>{p.completed ? "✓" : i + 1}</b>
+                  {p.name || "Точка " + (i + 1)}
+                </li>
+              ))}
+            </ol>
+            <h1>{next.name}</h1>
+            <p>{info?.hint || [next.floor, next.zone_name].filter(Boolean).join(" · ")}</p>
+            {found ? (
+              <>
+                <p>{info?.instruction || "Подойдите к точке и отсканируйте её QR-код."}</p>
+                <Link className="btn btn-red" to={"/scan?route=" + a.id}>
+                  <IconQr />
+                  Сканировать этап
+                </Link>
+              </>
+            ) : (
+              <button className="btn btn-ghost" onClick={() => find(true)}>
+                Показать подсказку
+              </button>
+            )}
+          </>
+        ) : q ? (
+          <>
+            <small>
+              Вопрос {questions.indexOf(q) + 1} из {questions.length}
+            </small>
+            <progress value={questions.indexOf(q) + 1} max={questions.length} />
+            <h1>{q.text}</h1>
+            <div className="scene-options">
+              {q.options.map((o, i) => (
+                <button
+                  type="button"
+                  className="response"
+                  key={o.id}
+                  disabled={answer.isPending}
+                  aria-pressed={choice === o.id}
+                  onClick={() => choose(o.id)}
+                >
+                  <b>{"АБВГДЕ"[i] ?? i + 1}</b>
+                  {o.text}
+                </button>
+              ))}
+            </div>
+            {answer.error && <p role="alert">{answer.error.message}</p>}
+            <button
+              className="btn btn-red"
+              disabled={choice == null || answer.isPending || query.isFetching || !!query.error}
+              onClick={() => choice != null && answer.mutate({ question: q, selected: choice })}
+            >
+              {answer.isPending ? "Проверяем…" : answer.error ? "Повторить отправку" : "Ответить"}
+            </button>
+          </>
+        ) : (
+          <>
+            <h1>Задание недоступно</h1>
+            <button className="btn btn-ghost" onClick={() => void query.refetch()}>
+              Проверить снова
+            </button>
+          </>
+        )}
+      </div>
     </section>
   )
 }

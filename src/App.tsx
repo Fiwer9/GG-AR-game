@@ -1,51 +1,126 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
-import { Layout } from "./components/Layout"
-import { homeAway, homeInOffice, homeLeft } from "./data/mock"
-import { ArPage } from "./pages/ArPage"
+import { NoticeContext } from "./components/noticeContext"
+import { OfficeDisplay } from "./pages/OfficeDisplay"
+import { TeamPage } from "./pages/TeamPage"
+import { lazy, Suspense, useEffect, useState } from "react"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom"
+import { feature, api, cache, save, useSession, useMe, type S, logout } from "./api/client"
+import { Layout, Loading } from "./components/Layout"
 import { AuthPage } from "./pages/AuthPage"
-import { CreateAvatarPage, MyAvatarPage } from "./pages/AvatarPage"
-import { HomePage } from "./pages/HomePage"
+import { AvatarPage } from "./pages/AvatarPage"
 import { LeaderboardPage } from "./pages/LeaderboardPage"
-import { ProfilePage } from "./pages/ProfilePage"
+import { HomePage } from "./pages/HomePage"
 import { ShopPage } from "./pages/ShopPage"
-import { ScanPage, ActivityPage } from "./pages/StubPage"
+import { ProfilePage, History, Notifications } from "./pages/ProfilePage"
 import { WheelPage } from "./pages/WheelPage"
-import { AppStateProvider } from "./state"
+import { ArPage, ScanPage } from "./pages/ArPage"
 
+const Console = lazy(() => import("./admin/Console"))
+function Private() {
+  const navigate = useNavigate()
+  const [panel, show] = useState<{ page: string; reminders: boolean }>()
+
+  const me = useMe(),
+    location = useLocation()
+  if (panel && panel.page !== location.key) show(undefined)
+  if (!me.data)
+    return (
+      <main className="auth-screen">
+        <section className="card">
+          <Loading query={me} />
+          <button className="btn" onClick={() => void logout()}>
+            Выйти
+          </button>
+        </section>
+      </main>
+    )
+  if (!me.data.ar_avatar) return <AvatarPage initial />
+  return (
+    <NoticeContext.Provider value={(reminders) => show({ page: location.key, reminders })}>
+      <Routes>
+        <Route element={<Layout />}>
+          {["manager", "admin"].includes(me.data.role) && (
+            <Route
+              path="admin/*"
+              element={
+                <Suspense fallback={<p role="status">Загрузка панели…</p>}>
+                  <Console key={me.data.role} />
+                </Suspense>
+              }
+            />
+          )}
+          {feature("ranking") && <Route path="leaderboard" element={<LeaderboardPage />} />}
+          {["manager", "admin"].includes(me.data.role) && <Route path="team" element={<TeamPage />} />}
+          <Route index element={<HomePage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="profile-customization" element={<ProfilePage customize />} />
+          <Route path="my-avatar" element={<AvatarPage />} />
+          <Route path="shop" element={<ShopPage />} />
+          {feature("merch") && <Route path="achievements" element={<ShopPage rewards />} />}
+          <Route path="shop-wheel" element={<WheelPage />} />
+          <Route path="wheel" element={<Navigate to="/shop-wheel" replace />} />
+          <Route path="activity" element={<History />} />
+          <Route path="notifications" element={<HomePage />} />
+          <Route path="scan/:pointId?" element={<ScanPage />} />
+          <Route path="ar/:id" element={<ArPage key={location.pathname} />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+      {(panel !== undefined || location.pathname === "/notifications") && (
+        <Notifications
+          reminders={panel?.reminders ?? false}
+          close={() => {
+            show(undefined)
+            if (location.pathname === "/notifications") navigate("/", { replace: true })
+          }}
+        />
+      )}
+    </NoticeContext.Provider>
+  )
+}
+function Gate() {
+  const session = useSession()
+  const { pathname } = useLocation()
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    const expires = setTimeout(
+      () => {
+        if (active) save(null)
+      },
+      Math.max(0, session.expires - Date.now()),
+    )
+    const timer = setTimeout(
+      async () => {
+        if (session.must_change_password) return
+        try {
+          const t = await api<S["TokenResponse"]>("/auth/refresh", "POST")
+          if (active) save(t)
+        } catch {
+          /* expire at the original deadline */
+        }
+      },
+      Math.max(1000, session.expires - Date.now() - Math.min(60000, session.expires_in * 500)),
+    )
+    return () => {
+      active = false
+      clearTimeout(timer)
+      clearTimeout(expires)
+    }
+  }, [session])
+  if (!session || session.must_change_password)
+    return <AuthPage key={pathname + !!session} change={!!session} />
+  return <Private />
+}
 export default function App() {
   return (
-    <AppStateProvider>
+    <QueryClientProvider client={cache}>
       <BrowserRouter>
         <Routes>
-          <Route path="auth" element={<AuthPage mode="register" />} />
-          <Route path="auth-2" element={<AuthPage mode="login" />} />
-          <Route element={<Layout />}>
-            <Route index element={<HomePage data={homeInOffice} office="in" />} />
-            <Route path="main-not-in-office" element={<HomePage data={homeAway} office="away" />} />
-            <Route path="main-leaved-office" element={<HomePage data={homeLeft} office="left" />} />
-            <Route path="profile" element={<ProfilePage tab="purchases" />} />
-            <Route path="profile-customization" element={<ProfilePage tab="customize" />} />
-            <Route path="my-avatar" element={<><ProfilePage tab="purchases" /><MyAvatarPage /></>} />
-            <Route path="create-avatar" element={<CreateAvatarPage />} />
-            <Route path="scan/:pointId" element={<ScanPage />} />
-            <Route path="shop" element={<ShopPage key="catalog" mode="catalog" />} />
-            <Route path="shop-achievements" element={<ShopPage key="offers" mode="offers" />} />
-            <Route path="shop-wheel" element={<WheelPage key="play" mode="play" />} />
-            <Route path="shop-wheel-after-spin" element={<WheelPage key="after" mode="after" />} />
-            <Route path="shop-wheel-not-enough" element={<WheelPage key="broke" mode="broke" />} />
-            <Route path="shop-wheel-not-in-office" element={<WheelPage key="away" mode="away" />} />
-            <Route path="wheel" element={<Navigate to="/shop-wheel" replace />} />
-            <Route path="leaderboard" element={<LeaderboardPage />} />
-            <Route path="ar-question" element={<ArPage mode="question" />} />
-            <Route path="ar-blitz" element={<ArPage mode="blitz" />} />
-            <Route path="ar-special" element={<ArPage mode="special" />} />
-            <Route path="ar-route" element={<ArPage mode="route" />} />
-            <Route path="activity" element={<ActivityPage />} />
-            <Route path="notifications" element={<ActivityPage notifications />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
+          <Route path="office-display" element={<OfficeDisplay />} />
+          <Route path="*" element={<Gate />} />
         </Routes>
       </BrowserRouter>
-    </AppStateProvider>
+    </QueryClientProvider>
   )
 }

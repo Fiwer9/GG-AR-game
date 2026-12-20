@@ -100,7 +100,10 @@ export function IconCheck(props: IconProps) {
 export function IconQr(props: IconProps) {
   return (
     <svg {...base(props)}>
-      <path strokeWidth="1.4" d="M2 7V2h5m10 0h5v5m0 10v5h-5M7 22H2v-5M6 6h4v4H6zM14 6h4v4h-4zM6 14h4v4H6zM14 14h1v1h-1zm4 0v2m-4 2h2" />
+      <path
+        strokeWidth="1.4"
+        d="M2 7V2h5m10 0h5v5m0 10v5h-5M7 22H2v-5M6 6h4v4H6zM14 6h4v4h-4zM6 14h4v4H6zM14 14h1v1h-1zm4 0v2m-4 2h2"
+      />
     </svg>
   )
 }
@@ -237,6 +240,31 @@ export function IconInfo(props: IconProps) {
     <svg {...base(props)}>
       <circle cx="12" cy="12" r="8" />
       <path d="M12 11v5M12 8h.01" />
+    </svg>
+  )
+}
+
+export function IconLogout(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10M10 12h11m-4.5-4.5L21 12l-4.5 4.5" />
+    </svg>
+  )
+}
+export function IconPanel(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      {[4, 14].flatMap((x) =>
+        [4, 14].map((y) => <rect key={x + ":" + y} x={x} y={y} width="6" height="6" rx="1.5" />),
+      )}
+    </svg>
+  )
+}
+export function IconPhotoEdit(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
+      <circle cx="12" cy="13" r="3.5" />
     </svg>
   )
 }

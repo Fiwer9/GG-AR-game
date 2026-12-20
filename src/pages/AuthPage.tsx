@@ -1,90 +1,141 @@
 import { useState, type FormEvent } from "react"
-import { Link, useNavigate } from "react-router-dom"
-
-export function AuthPage({ mode }: { mode: "register" | "login" }) {
-  const navigate = useNavigate()
-  const [email, setEmail] = useState("")
-  const [name, setName] = useState("")
-  const [password, setPassword] = useState("")
-  const [show, setShow] = useState(false)
-  const [error, setError] = useState("")
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!email.includes("@") || !email.split("@")[1]?.includes(".")) {
-      setError("Введите почту в формате name@example.com.")
-      return
-    }
-    if (mode === "register" && name.trim().length < 5) {
-      setError("Укажите имя и фамилию.")
-      return
-    }
-    if (password.length < 6) {
-      setError("Пароль должен быть не короче 6 символов.")
-      return
-    }
+import { Link, useLocation, useNavigate } from "react-router-dom"
+import { api, save, type S } from "../api/client"
+export function AuthPage({ change }: { change: boolean }) {
+  const { pathname, search } = useLocation(),
+    navigate = useNavigate()
+  const forgot = !change && pathname === "/forgot-password",
+    reset = !change && pathname === "/reset-password"
+  const [pending, setPending] = useState(false),
+    [error, setError] = useState(""),
+    [show, toggle] = useState(false)
+  const title = change
+    ? "Смените временный пароль"
+    : forgot
+      ? "Восстановление доступа"
+      : reset
+        ? "Новый пароль"
+        : "Вход"
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (pending) return
+    const body = Object.fromEntries(new FormData(e.currentTarget))
+    setPending(true)
     setError("")
-    navigate(mode === "register" ? "/create-avatar" : "/")
+    try {
+      if (forgot) {
+        await api("/auth/forgot-password", "POST", body)
+        navigate("/reset-password", { replace: true })
+        return
+      }
+      if (reset) {
+        await api("/auth/reset-password", "POST", body)
+        navigate("/auth", { replace: true })
+        return
+      }
+      const token = await api<S["TokenResponse"]>(
+        change ? "/auth/change-password" : "/auth/login",
+        "POST",
+        body,
+      )
+      save(token)
+      navigate("/", { replace: true })
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setPending(false)
+    }
   }
-
   return (
     <main className="auth-screen">
       <form className="auth-card" onSubmit={submit}>
-        <div className="brand auth-brand">
-          <span className="brand-mark">A</span>
-          <span>AR Game</span>
+        <div className="brand">
+          <img width="36" src="/design/brand.png" alt="" />
+          AR Game
         </div>
-        <h1>{mode === "register" ? "Регистрация" : "Вход"}</h1>
-        <p>{mode === "register" ? "Создайте аккаунт, чтобы играть и получать призы." : "Войдите, чтобы играть и получать призы."}</p>
-        <label>
-          Почта
-          <input
-            type="email"
-            placeholder="name@example.com"
-            value={email}
-            autoComplete="username"
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </label>
-        {mode === "register" ? (
+        <h1>{title}</h1>
+        {change && <p>Установите постоянный пароль для входа.</p>}
+        {reset && <p>Введите код из письма и новый пароль.</p>}
+        {!change && !reset && (
           <label>
-            ФИО
+            Почта
+            <input required name="email" type="email" autoComplete="username" />
+          </label>
+        )}
+        {reset && (
+          <label>
+            Код из письма
+            <input name="token" required defaultValue={new URLSearchParams(search).get("token") || ""} />
+          </label>
+        )}
+        {!forgot && !reset && (
+          <div className="password-field">
+            <label htmlFor="login-password">{change ? "Временный пароль" : "Пароль"}</label>
+            <div className="password-row">
+              <input
+                id="login-password"
+                required
+                type={show ? "text" : "password"}
+                name={change ? "current_password" : "password"}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                aria-label={show ? "Скрыть пароль" : "Показать пароль"}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => toggle(!show)}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                  {show && <path d="M3 3l18 18" />}
+                </svg>
+              </button>
+            </div>
+          </div>
+        )}
+        {(change || reset) && (
+          <label>
+            Новый пароль, от 8 символов
             <input
-              placeholder="Иванов Иван Иванович"
-              value={name}
-              autoComplete="name"
-              onChange={(event) => setName(event.target.value)}
+              name="new_password"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              maxLength={128}
             />
           </label>
-        ) : null}
-        <label>
-          Пароль
-          <span className="password-row">
-            <input
-              type={show ? "text" : "password"}
-              placeholder="Введите пароль"
-              value={password}
-              autoComplete={mode === "register" ? "new-password" : "current-password"}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <button type="button" onClick={() => setShow((value) => !value)}>
-              {show ? "Скрыть" : "Показать"}
-            </button>
-          </span>
-        </label>
-        {error ? <p className="form-error">{error}</p> : null}
-        <button className="btn btn-red auth-submit" type="submit">
-          {mode === "register" ? "Зарегистрироваться" : "Войти"}
-        </button>
-        {mode === "register" ? (
-          <p className="auth-switch">
-            Уже есть аккаунт? <Link to="/auth-2">Войти</Link>
-          </p>
-        ) : (
-          <p className="auth-switch">
-            Нет аккаунта? <Link to="/auth">Зарегистрироваться</Link>
+        )}
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
           </p>
         )}
+        <button disabled={pending} className="btn btn-red auth-submit">
+          {pending ? "Подождите…" : forgot ? "Получить код" : change || reset ? "Сохранить" : "Войти"}
+        </button>
+        <p className="auth-switch">
+          {change ? (
+            <button type="button" className="btn" onClick={() => save(null)}>
+              Выйти
+            </button>
+          ) : forgot || reset ? (
+            <Link to="/auth">Вернуться ко входу</Link>
+          ) : (
+            <Link to="/forgot-password">Забыли пароль?</Link>
+          )}
+        </p>
       </form>
     </main>
   )

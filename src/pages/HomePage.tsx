@@ -1,194 +1,230 @@
-import { useEffect } from "react"
-import { SectionHead } from "./ShopPage"
+import { useContext } from "react"
+import { NoticeContext } from "../components/noticeContext"
+import { Goal } from "../components/Goal"
 import { Link } from "react-router-dom"
-import type { GamePoint, HomeSnapshot, OfficeStatus } from "../data/mock"
-import { achievementOffers, formatCoins } from "../data/mock"
-import { useAppState } from "../context"
+import { feature, currentVisit, useVisit, useMe, useData, coins, date, type S } from "../api/client"
+import { Head, Loading } from "../components/Layout"
 import {
+  IconCoffee,
   IconBook,
+  IconHeadphones,
+  IconDrop,
+  IconTarget,
+  IconLock,
+  IconQr,
+  IconPin,
   IconCalendar,
   IconCheck,
-  IconCoffee,
   IconCoin,
-  IconDrop,
-  IconHeadphones,
-  IconInfo,
-  IconLock,
-  IconPin,
-  IconQr,
-  IconTarget,
-  IconTasks,
 } from "../icons"
-
-const pointIcons = {
-  coffee: IconCoffee,
-  library: IconBook,
-  lounge: IconHeadphones,
-  gym: IconDrop,
+type Point = S["GamePointBrief"] & {
+  assignment_id: number | null
+  available: boolean
+  status: string
+  location: string
 }
-
-export function HomePage({ data, office }: { data: HomeSnapshot; office: OfficeStatus }) {
-  const { balance, goal, setOffice } = useAppState()
-  useEffect(() => {
-    setOffice(office)
-  }, [office, setOffice])
-
-  const shownGoal = office !== "in" ? null : goal
-  const parking = shownGoal?.title === "Парковочное место"
-  const offer = achievementOffers.find(item => item.title === shownGoal?.title)
-  const progress = offer ? Math.round(100 * offer.progress / offer.total) : shownGoal && shownGoal.price > 0 ? Math.min(100, Math.round((balance / shownGoal.price) * 100)) : 0
-
-  return (
-    <div className="page home-page">
-      <SectionHead title="Главная" subtitle={data.dateLabel} />
-      <div className="home-top">
-        <section className="hero">
-          <div>
-            <p>{data.greeting}</p>
-            <h2>{data.name}</h2>
-          </div>
-          <Link className="hero-qr" to="/scan/coffee"><IconQr />Сканировать QR</Link>
-          <div className="hero-balance">
-            <span>Ваш баланс</span>
-            <strong>
-              <IconCoin />
-              {formatCoins(balance)}
-            </strong>
-            <em>Альфа-коинов</em>
-          </div>
-        </section>
-        <section className={data.visit.ok ? "visit visit-ok" : "visit"}>
-          <header className="card-head split">
-            <h2>Посещение офиса</h2>
-            <details className="visit-menu">
-              <summary className={"status-" + office}>{office === "in" ? "● Отлично" : office === "away" ? "● Не отмечено" : "● Вне офиса"}</summary>
-              <nav onClick={event => event.currentTarget.closest("details")?.removeAttribute("open")}>
-                <Link to="/">В офисе</Link>
-                <Link to="/main-not-in-office">Не в офисе</Link>
-                <Link to="/main-leaved-office">Вышли из офиса</Link>
-              </nav>
-            </details>
-          </header>
-          <div className="visit-body">
-            <span className={data.visit.ok ? "visit-icon ok" : "visit-icon"}>{data.visit.ok ? <IconCheck /> : <IconCalendar />}</span>
-            <div><strong>{data.visit.title}</strong><p>{data.visit.when}</p></div>
-          </div>
-          <p className="visit-note">{!data.visit.ok && <IconInfo />}{data.visit.note}</p>
-        </section>
-      </div>
-
-      <div className="home-grid">
-        <section className="card">
-          <header className="card-head">
-            <h2>Игровые точки <small>· 4 в офисе</small></h2>
-          </header>
-          <ul className="points">
-            {data.points.map((point) => (
-              <PointRow key={point.id} point={point} />
-            ))}
-          </ul>
-        </section>
-
-        <div className="side-stack">
-          <section className="card">
-            <header className="card-head split">
-              <h2>Моя цель</h2>
-              {shownGoal ? (
-                <Link to="/shop-achievements">Изменить ›</Link>
-              ) : null}
-            </header>
-            {shownGoal ? (
-              <div className="goal">
-                <div className="goal-icon">
-                  {parking ? <img src="/design/parking.png" alt="" /> : <IconHeadphones />}
-                </div>
-                <div>
-                  <strong>{shownGoal.title}</strong>
-                  <span>
-                    <IconCoin /> {formatCoins(shownGoal.price)}
-                  </span>
-                </div>
-                <div className="progress-meta">
-                  <span>
-                    {parking ? "Посетить офис: 37 из 60 раз" : offer?.condition ?? "Накоплено коинов"}
-                  </span>
-                  <span>{progress}%</span>
-                </div>
-                <div className="progress" aria-hidden="true">
-                  <span style={{ width: `${progress}%` }} />
-                </div>
-                <p>
-                  Накоплено {formatCoins(balance)} из {formatCoins(shownGoal.price)} Альфа-коинов
-                </p>
-              </div>
-            ) : (
-              <div className="goal goal-empty">
-                <div className="goal-icon empty">
-                  <IconTarget />
-                </div>
-                <strong>Цель ещё не выбрана</strong>
-                <p>Выберите награду в магазине — мы покажем, сколько осталось накопить</p>
-                <Link className="btn btn-red" to="/shop-achievements">
-                  Выбрать награду
-                </Link>
-              </div>
-            )}
-          </section>
-
-          <section className="card">
-            <header className="card-head split">
-              <h2>Моя активность</h2>
-              <Link to="/activity">Подробнее ›</Link>
-            </header>
-            <ul className="activity">
-              {data.activity.map((item) => (
-                <li key={item.id}>
-                  <span className={`activity-icon ${item.id}`}>
-                    {item.id === "tasks" ? <IconTasks /> : null}
-                    {item.id === "earned" ? <IconCoin /> : null}
-                    {item.id === "days" ? <IconCalendar /> : null}
-                  </span>
-                  <span>{item.label}</span>
-                  <strong>{item.value}</strong>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-      </div>
-    </div>
-  )
+const statuses: Record<string, string> = {
+  assigned: "Назначено",
+  in_progress: "В процессе",
+  available: "Доступна",
+  unavailable: "Недоступна",
+  completed: "Выполнено сегодня",
+  failed: "Не выполнено",
+  expired: "Срок истёк",
+  next_step: "Следующий этап",
 }
-
-function PointRow({ point }: { point: GamePoint }) {
-  const Icon = pointIcons[point.id as keyof typeof pointIcons] ?? IconPin
-
+function PointRow({ p, open, title }: { p: Point; open: boolean; title?: string }) {
+  const done = p.status === "completed"
+  const finished = done || p.status === "failed" || p.status === "expired"
+  const active = !finished && p.available && (open || !!p.assignment_id)
+  const state = done ? "done" : active ? "ready" : "closed"
+  const label = finished
+    ? statuses[p.status]
+    : !p.available
+      ? "Нет доступных заданий"
+      : !active
+        ? "Нужен вход в офис"
+        : statuses[p.status] || "Доступна"
+  const [kind, Icon] = /кофе|кухн|coffee/i.test(p.name)
+    ? (["coffee", IconCoffee] as const)
+    : /библиот|книг/i.test(p.name)
+      ? (["library", IconBook] as const)
+      : /отдых|лаунж/i.test(p.name)
+        ? (["lounge", IconHeadphones] as const)
+        : /спорт|зал/i.test(p.name)
+          ? (["gym", IconDrop] as const)
+          : /переговор/i.test(p.name)
+            ? (["library", IconTarget] as const)
+            : (["coffee", IconPin] as const)
+  const floor = p.floor && /^-?\d+$/.test(p.floor) ? p.floor + " этаж" : p.floor
+  const location = [floor, p.zone_name].filter(Boolean).join(" · ") || p.location
   return (
-    <li className={`point point-${point.status} point-${point.id}`}>
-      <span className="point-icon">
+    <li className={"point point-" + kind + " point-" + state}>
+      <span className="point-icon" aria-hidden="true">
         <Icon />
       </span>
       <div className="point-copy">
         <div className="point-title">
-          <strong>{point.title}</strong>
-          <em>{point.statusLabel}</em>
+          <strong>{p.name}</strong>
+          <em>{label}</em>
         </div>
-        <p>
-          <IconPin />
-          {point.place}
-        </p>
+        {location && (
+          <p>
+            <IconPin />
+            {location}
+          </p>
+        )}
+        {title && <small>{title}</small>}
       </div>
-      {point.status === "available" && <div className="quest">Текстовый квест <em>● Доступна</em></div>}
-      {point.status === "available" ? (
-        <Link className="btn btn-red" to={point.id === "coffee" ? "/ar-question" : `/scan/${point.id}`}>
-          <span className="desktop-action">Можно выполнить</span><span className="phone-action"><IconQr />{point.id === "coffee" ? "Пройти AR-демо" : "Сканировать QR"}</span>
+      {finished && p.assignment_id ? (
+        <Link className="btn point-result" title="Открыть результат" to={"/ar/" + p.assignment_id}>
+          {done && <IconCheck />}
+          {done ? "Выполнено" : "Результат"}
+        </Link>
+      ) : active ? (
+        <Link className="btn btn-red" to={p.assignment_id ? "/ar/" + p.assignment_id : "/scan/" + p.id}>
+          {p.assignment_id ? "Продолжить" : "Можно выполнить"}
         </Link>
       ) : (
-        <button className="btn btn-muted" type="button" disabled>
-          {point.status === "done" ? <IconCheck /> : <IconLock />}
-          {point.status === "done" ? "Выполнено" : "Недоступно"}
+        <button className="btn btn-muted" disabled>
+          <IconLock />
+          Недоступно
         </button>
       )}
     </li>
+  )
+}
+export function HomePage() {
+  const openNotices = useContext(NoticeContext)
+  const me = useMe().data!,
+    visit = useVisit(),
+    v = currentVisit(visit.data?.items[0]),
+    open = v?.status === "open"
+  const points = useData<Point[]>("/game-points"),
+    today = useData<S["GameTodayResponse"] & { attendance_percent?: number }>("/game/today")
+  const prefs = useData<S["Preferences"]>("/me/reminders")
+  const day = today.data
+  return (
+    <div className="page home-page">
+      <Head
+        title="Главная"
+        subtitle={
+          day &&
+          new Date(day.date + "T12:00:00").toLocaleDateString("ru-RU", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+          })
+        }
+      />
+      <div className="home-top">
+        <section className="hero">
+          <div>
+            С возвращением,<h2>{me.first_name}!</h2>
+          </div>
+          <Link className="hero-qr" to="/scan">
+            <IconQr />
+            Сканировать QR
+          </Link>
+          <div className="hero-balance">
+            Ваш баланс
+            <strong>
+              <IconCoin />
+              {coins(me.wallet.balance)}
+            </strong>
+            <em>Альфа-коинов</em>
+          </div>
+        </section>
+        <section className="visit">
+          <header className="card-head split">
+            <h2>Посещение офиса</h2>
+            <Link to="/scan">Сканировать QR ›</Link>
+          </header>
+          <Loading query={visit} />
+          {visit.data && (
+            <div className="visit-body">
+              <span className={open ? "visit-icon ok" : "visit-icon"}>
+                {open ? <IconCheck /> : <IconCalendar />}
+              </span>
+              <div>
+                <strong>
+                  {open
+                    ? "Вход зарегистрирован"
+                    : v?.check_out_at
+                      ? "Выход зарегистрирован"
+                      : "Посещение не зарегистрировано"}
+                </strong>
+                {v && (
+                  <p>
+                    {v.office.name} · {open ? "Вход" : v.check_out_at ? "Последний выход" : "Последний вход"}{" "}
+                    {date(v.check_out_at || v.check_in_at, v.office.timezone)}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+      <div className="home-grid">
+        <section className="card">
+          <header className="card-head">
+            <h2>Игровые точки {points.data && <small>· {points.data.length} в офисе</small>}</h2>
+          </header>
+          <Loading query={points} />
+          {points.data?.length === 0 && <p>Нет активных точек</p>}
+          <ul className="points">
+            {points.data?.map((p) => (
+              <PointRow
+                key={p.id}
+                p={p}
+                open={open}
+                title={day?.assignments.find((a) => a.id === p.assignment_id)?.task.title}
+              />
+            ))}
+          </ul>
+        </section>
+        <aside className="side-stack">
+          {feature("goal") && <Goal />}
+          <section className="card">
+            <header className="card-head split">
+              <h2>Моя активность</h2>
+              <Link to="/profile">Подробнее ›</Link>
+            </header>
+            <Loading query={today} />
+            {day && (
+              <div className="rows">
+                <p>
+                  Завершено сегодня <b>{day.assignments.filter((a) => a.status === "completed").length}</b>
+                </p>
+                <p>
+                  Заработано за игру <b>+{day.game_coins_earned_today}</b>
+                </p>
+                <p>
+                  Осталось до лимита <b>{day.daily_limit_remaining}</b>
+                </p>
+                {day.attendance_percent != null && (
+                  <p>
+                    Посещаемость за неделю <b>{day.attendance_percent}%</b>
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+          <section className="card">
+            <header className="card-head split">
+              <h2>Напоминания</h2>
+              <button className="notice-link" onClick={() => openNotices(true)}>
+                Настроить ›
+              </button>
+            </header>
+            <Loading query={prefs} />
+            {prefs.data &&
+              (prefs.data.enabled
+                ? "Включены · " + prefs.data.start + " — " + prefs.data.end
+                : "Включите напоминания, чтобы отмечать вход и выход вовремя.")}
+          </section>
+        </aside>
+      </div>
+    </div>
   )
 }

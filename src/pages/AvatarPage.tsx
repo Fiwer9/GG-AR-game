@@ -1,172 +1,127 @@
-import { useEffect, useState } from "react"
-import { Link, useNavigate } from "react-router-dom"
-import type { AvatarLook } from "../context"
-import { useAppState } from "../context"
+import { backdropClick } from "../components/backdrop"
+import { useState } from "react"
+import { useNavigate } from "react-router-dom"
+import { useMutation } from "@tanstack/react-query"
+import { api, cache, useMe, type S, logout } from "../api/client"
+import { Character } from "../components/Character"
+import type { Look } from "../character"
 
-export function CreateAvatarPage() {
-  const { setAvatar: saveAvatar } = useAppState()
-  const [avatar, update] = useState<AvatarLook>({ gender: "male", hair: "brown", clothes: "shirt" })
-  function setAvatar(patch: Partial<AvatarLook>) {
-    update(current => ({ ...current, ...patch }))
-    saveAvatar({ ...avatar, ...patch })
+export function AvatarPage({ initial = false }: { initial?: boolean }) {
+  const me = useMe().data!,
+    go = useNavigate()
+  const [look, set] = useState<Look>(
+    (me.ar_avatar as Look | null) ?? { character: "male", face: 1, outfit: 1 },
+  )
+  function close() {
+    go("/profile", { replace: true, state: { welcome: initial } })
   }
-  const navigate = useNavigate()
-
+  const save = useMutation({
+    mutationFn: (next: Look) =>
+      initial
+        ? api<Look>("/me/ar-avatar", "POST", next)
+        : api<Look>("/me/ar-avatar", "PATCH", { face: next.face, outfit: next.outfit }),
+    onSuccess: (avatar) => {
+      cache.setQueryData<S["ProfileResponse"]>(["/me"], (m) => m && { ...m, ar_avatar: avatar })
+      set(avatar)
+      if (initial) close()
+    },
+    onError: () => {
+      if (!initial) set(me.ar_avatar as Look)
+      if (initial) void cache.invalidateQueries({ queryKey: ["/me"] })
+    },
+  })
+  const female = look.character === "female"
+  const labels = {
+    face: female ? ["Брюнетка / Серые", "Блондинка / Зелёные"] : ["Брюнет / Серые", "Блондин / Зелёные"],
+    outfit: female ? ["Худи", "Юбка"] : ["Футболка", "Худи"],
+  }
+  function choose(next: Look) {
+    set(next)
+    if (!initial) save.mutate(next)
+  }
+  function dismiss() {
+    if (!initial) close()
+    else if (window.confirm("Выйти из аккаунта без создания аватара?")) void logout()
+  }
   return (
-    <div className="page avatar-page">
+    <div
+      className="page avatar-page atelier"
+      onClick={backdropClick(() => {
+        if (!save.isPending) dismiss()
+      })}
+    >
       <section className="avatar-card">
         <header>
           <h1>Аватар</h1>
-          <Link to="/" aria-label="Закрыть">
+          <button className="round-close" aria-label="Закрыть" disabled={save.isPending} onClick={dismiss}>
             ×
-          </Link>
-        </header>
-        <Doll look={avatar} />
-        <Choice
-          label="Пол"
-          value={avatar.gender}
-          options={[
-            ["male", "Мужской"],
-            ["female", "Женский"],
-          ]}
-          onChange={(gender) => setAvatar({ gender: gender as AvatarLook["gender"] })}
-        />
-        <Choice
-          label="Волосы и глаза"
-          value={avatar.hair}
-          options={[
-            ["brown", "Брюнет / Серые"],
-            ["blond", "Блондин / Зелёные"],
-          ]}
-          onChange={(hair) => setAvatar({ hair: hair as AvatarLook["hair"] })}
-        />
-        <Choice
-          label="Одежда"
-          value={avatar.clothes}
-          options={[
-            ["shirt", "Футболка"],
-            ["hoodie", "Худи"],
-          ]}
-          onChange={(clothes) => setAvatar({ clothes: clothes as AvatarLook["clothes"] })}
-        />
-        <button className="btn btn-green avatar-next" type="button" onClick={() => { saveAvatar(avatar); navigate("/") }}>
-          Продолжить
-        </button>
-        <p>Выбор сохранится автоматически</p>
-      </section>
-    </div>
-  )
-}
-
-export function MyAvatarPage() {
-  const { avatar, setAvatar } = useAppState()
-  const navigate = useNavigate()
-  useEffect(() => {
-    function close(e: KeyboardEvent) { if (e.key === "Escape") navigate("/profile") }
-    window.addEventListener("keydown", close)
-    return () => window.removeEventListener("keydown", close)
-  }, [navigate])
-  const faces = [
-    { hair: "brown" as const, label: "Брюнет / Серые" },
-    { hair: "blond" as const, label: "Блондин / Зелёные" },
-  ]
-  const outfits = [
-    { clothes: "hoodie" as const, label: "Худи" },
-    { clothes: "shirt" as const, label: "Футболка" },
-  ]
-
-  return (
-    <div className="page avatar-page">
-      <section role="dialog" aria-modal="true" aria-label="Мой аватар" className="avatar-card avatar-card-wide">
-        <header>
-          <h1>Мой аватар</h1>
-          <Link to="/profile" aria-label="Закрыть">
-            ×
-          </Link>
-        </header>
-        <Doll look={avatar} />
-        <h2>Лицо</h2>
-        <div className="avatar-options">
-          {faces.map((face) => {
-            const active = avatar.hair === face.hair
-            return (
-              <article key={face.hair}>
-                <img src={"/design/" + face.hair + ".png"} alt={face.label} />
-                <span>Лицо</span>
-                <button
-                  aria-pressed={active} className={active ? "btn btn-soft" : "btn btn-red"}
-                  type="button"
-                  onClick={() => setAvatar({ hair: face.hair })}
-                >
-                  {active ? "✓ Применено" : "Применить"}
-                </button>
-              </article>
-            )
-          })}
-        </div>
-        <h2>Одежда</h2>
-        <div className="avatar-options">
-          {outfits.map((outfit) => {
-            const active = avatar.clothes === outfit.clothes
-            return (
-              <article key={outfit.clothes}>
-                <img src={outfit.clothes === "shirt" ? "/design/shirt.png" : "/design/purple.png"} alt={outfit.label} />
-                <span>Одежда</span>
-                <button
-                  aria-pressed={active} className={active ? "btn btn-soft" : "btn btn-red"}
-                  type="button"
-                  onClick={() => setAvatar({ clothes: outfit.clothes })}
-                >
-                  {active ? "✓ Применено" : "Применить"}
-                </button>
-              </article>
-            )
-          })}
-        </div>
-      </section>
-    </div>
-  )
-}
-
-function Choice({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string
-  value: string
-  options: [string, string][]
-  onChange: (value: string) => void
-}) {
-  return (
-    <fieldset>
-      <legend>{label}</legend>
-      <div className="choice-row">
-        {options.map(([id, title]) => (
-          <button key={id} aria-pressed={value === id} className={value === id ? "choice on" : "choice"} type="button" onClick={() => onChange(id)}>
-            {value === id ? "✓ " : ""}
-            {title}
           </button>
+        </header>
+        <div className="mirror">
+          <Character look={look} />
+        </div>
+        {initial && (
+          <fieldset disabled={save.isPending}>
+            <legend>Пол</legend>
+            <div className="choice-row">
+              {(["male", "female"] as const).map((character) => (
+                <button
+                  key={character}
+                  className="choice"
+                  aria-pressed={look.character === character}
+                  onClick={() => choose({ ...look, character })}
+                >
+                  {character === "male" ? "Мужской" : "Женский"}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {(["face", "outfit"] as const).map((key) => (
+          <fieldset key={key} disabled={save.isPending}>
+            <legend>{key === "face" ? "Волосы и глаза" : "Одежда"}</legend>
+            <div className="choice-row">
+              {([1, 2] as const).map((value) => {
+                const [name, eyes] = labels[key][value - 1].split(" / ")
+                return (
+                  <button
+                    key={value}
+                    className={"choice " + key}
+                    aria-pressed={look[key] === value}
+                    onClick={() => {
+                      if (look[key] !== value) choose({ ...look, [key]: value })
+                    }}
+                  >
+                    {name}
+                    {eyes && (
+                      <>
+                        {" "}
+                        / <span>{eyes}</span>
+                      </>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </fieldset>
         ))}
-      </div>
-    </fieldset>
-  )
-}
-
-function Doll({ look }: { look: AvatarLook }) {
-  const image = look.gender === "female" ? "girl" : "boy"
-  const alternateHair = look.hair !== (image === "girl" ? "blond" : "brown")
-  const alternateOutfit = look.clothes !== (image === "girl" ? "hoodie" : "shirt")
-  return (
-    <div className="look-preview">
-      <img className="character-art" alt={look.gender === "female" ? "Женский аватар" : "Мужской аватар"}
-        src={"/design/" + image + ".png"} />
-      <div className="look-parts" aria-live="polite">
-        {alternateHair && <img src={"/design/" + look.hair + ".png"} alt={look.hair === "brown" ? "Тёмные волосы" : "Светлые волосы"} />}
-        {alternateOutfit && <img src={look.clothes === "shirt" ? "/design/shirt.png" : "/design/purple.png"}
-          alt={look.clothes === "shirt" ? "Футболка" : "Худи"} />}
-      </div>
+        {save.error && <p role="alert">{save.error.message}</p>}
+        <button
+          className="btn avatar-next"
+          disabled={save.isPending}
+          onClick={() => (initial ? save.mutate(look) : close())}
+        >
+          <span aria-hidden="true">→</span>
+          {save.isPending ? "Сохранение…" : initial ? "Продолжить" : "Готово"}
+        </button>
+        <small role="status">
+          {initial
+            ? "После сохранения пол изменить нельзя"
+            : save.isSuccess
+              ? "Сохранено"
+              : "Выбор сохраняется автоматически"}
+        </small>
+      </section>
     </div>
   )
 }

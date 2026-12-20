@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>
+    Проверка MindAR
+  </title>
+  <style>
+    body {
+      background: #151923;
+      color: white;
+      font: 16px system-ui;
+      max-width: 560px;
+      margin: 2rem auto;
+      padding: 12px;
+    }
+    section {
+      position: relative;
+    }
+    video {
+      width: 100%;
+      border-radius: 16px;
+    }
+    #avatar {
+      position: absolute;
+      height: 55%;
+      bottom: 10%;
+      left: 30%;
+    }
+    button {
+      padding: 14px;
+      border: 0;
+      border-radius: 12px;
+      font: inherit;
+    }
+    a {
+      color: #ffb1a3;
+    }
+  </style>
+  <h1>Проверка MindAR</h1>
+  <p>
+    Покажите камере <a id="target" target="_blank" download="target.png">тестовую карточку</a> на другом
+    экране. При распознавании появится персонаж. Видеопоток обрабатывается в браузере.
+  </p>
+  <button id="start">Камера</button>
+  <button id="sample">Проверить на образце</button>
+  <button id="stop">Остановить</button>
+  <p role="status" id="status">Готово к запуску</p>
+  <section>
+    <video muted playsinline></video><img id="avatar" hidden src="/avatars/1-idle.png" alt="Персонаж" />
+  </section>
+  <script type="module">
+    const el = (id) => document.getElementById(id),
+      video = document.querySelector("video")
+    let controller,
+      stream,
+      run = 0
+    function stop() {
+      run++
+      stream?.getTracks().forEach((t) => t.stop())
+      video.srcObject = null
+      controller?.dispose()
+      controller = undefined
+      el("avatar").hidden = true
+      el("status").textContent = "Остановлено"
+    }
+    const target = document.createElement("canvas")
+    target.width = target.height = 360
+    const pen = target.getContext("2d")
+    pen.fillStyle = "white"
+    pen.fillRect(0, 0, 360, 360)
+    let seed = 115
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let i = 0; i < 190; i++) {
+      pen.fillStyle = ["#e82920", "#152134", "#2838ba", "#ffb822"][Math.floor(rand() * 4)]
+      pen.fillRect(rand() * 350, rand() * 350, 5 + rand() * 30, 6 + rand() * 30)
+    }
+    pen.fillStyle = "#151923"
+    pen.fillRect(62, 135, 236, 90)
+    pen.fillStyle = "white"
+    pen.font = "bold 44px sans-serif"
+    pen.fillText("AR Game", 82, 196)
+    el("target").href = target.toDataURL()
+    async function start(sample) {
+      stop()
+      const current = run
+      try {
+        el("status").textContent = "Подготовка мишени…"
+        const path = "/node_modules/.mindar/mindar-image.prod.js"
+        const { Compiler, Controller } = await import(/* @vite-ignore */ path)
+        const img = new Image()
+        img.src = el("target").href
+        await img.decode()
+        const compiler = new Compiler()
+        await compiler.compileImageTargets([img], () => {})
+        if (run !== current) return
+        let input
+        if (sample) {
+          const c = document.createElement("canvas")
+          c.width = 640
+          c.height = 480
+          const ctx = c.getContext("2d")
+          const paint = () => {
+            if (current !== run) return
+            ctx.fillStyle = "#eee"
+            ctx.fillRect(0, 0, 640, 480)
+            ctx.drawImage(img, 140, 60, 360, 360)
+            requestAnimationFrame(paint)
+          }
+          paint()
+          input = c.captureStream(24)
+        } else
+          input = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
+          })
+        if (run !== current) {
+          input.getTracks().forEach((t) => t.stop())
+          return
+        }
+        stream = input
+        video.srcObject = stream
+        await video.play()
+        if (current !== run) return
+        el("status").textContent = "Поиск мишени…"
+        const source = document.createElement("canvas")
+        source.width = video.videoWidth
+        source.height = video.videoHeight
+        const context = source.getContext("2d")
+        function update() {
+          if (current !== run) return
+          context.drawImage(video, 0, 0)
+          requestAnimationFrame(update)
+        }
+        update()
+        controller = new Controller({
+          warmupTolerance: 1,
+          inputWidth: video.videoWidth,
+          inputHeight: video.videoHeight,
+          onUpdate: ({ type, worldMatrix }) => {
+            if (type !== "updateMatrix" || current !== run) return
+            el("avatar").hidden = !worldMatrix
+            el("status").textContent = worldMatrix ? "Мишень найдена" : "Поиск мишени…"
+          },
+        })
+        controller.addImageTargetsFromBuffer(compiler.exportData())
+        controller.dummyRun(source)
+        controller.processVideo(source)
+      } catch (e) {
+        if (run === current) {
+          stop()
+          el("status").textContent = "Проверьте установку MindAR, WebGL и доступ к камере. " + e.message
+        }
+      }
+    }
+    el("start").onclick = () => start(false)
+    el("sample").onclick = () => start(true)
+    el("stop").onclick = stop
+    window.addEventListener("pagehide", stop)
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stop()
+    })
+  </script>
+</html>

@@ -1,0 +1,226 @@
+import { isolate, login, testConfig, state } from "./intercept.mjs"
+import { chromium } from "playwright-core"
+import { createServer } from "vite"
+import { createRequire } from "node:module"
+import assert from "node:assert/strict"
+const require = createRequire(import.meta.url)
+const server = await createServer({
+  ...testConfig,
+  server: { hmr: false, host: "localhost", port: 5191, strictPort: false },
+  cacheDir: "node_modules/.vite-employee",
+})
+let browser, p
+try {
+  await server.listen()
+  browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+  })
+  p = await browser.newPage({ viewport: { width: 375, height: 812 }, reducedMotion: "reduce" })
+  p.setDefaultTimeout(9000)
+  const errors = []
+  p.on("pageerror", (e) => errors.push(e.message))
+  await p.route("https://**", (r) => r.abort())
+  const go = (x) => p.goto(new URL(x, server.resolvedUrls.local[0]).href),
+    c = (x) => p.click(x),
+    t = (x) => p.getByText(x, { exact: true }).first().click(),
+    see = (x) => p.getByText(x, { exact: false }).first().waitFor()
+  await isolate(p, "employee")
+  await go("/")
+  await login(p)
+  await c("fieldset:first-of-type .choice:last-child")
+  await c(".face:last-child")
+  await c(".outfit:last-child")
+  await c(".avatar-next")
+  await p.waitForURL("**/profile")
+  await see("Аватар выбран")
+  assert.deepEqual((await state()).avatar, { character: "female", face: 2, outfit: 2 })
+  await go("/my-avatar")
+  await c(".face:first-child")
+  await c(".round-close")
+  await p.waitForURL("**/profile")
+  assert.equal((await state()).avatar.face, 1)
+  await go("/shop")
+  await p.waitForSelector(".product-card")
+  assert.equal(await p.getByLabel("Сортировка").inputValue(), "price")
+  await p.getByLabel("Категория").selectOption("profile_badge")
+  assert.equal(await p.locator(".product-card").count(), 1)
+  await see("Премьера")
+  await p.getByLabel("Категория").selectOption("")
+  await c(".goal-toggle")
+  await p.waitForSelector('.goal-toggle[aria-pressed="true"]')
+  await go("/")
+  await see("Альфа-лис")
+  await go("/achievements")
+  await see("Термокружка")
+  const target = p.locator(".merch-grid .goal-toggle").first()
+  await target.click()
+  await p.waitForSelector('.merch-grid .goal-toggle[aria-pressed="true"]')
+  await target.click()
+  await p.waitForSelector('.merch-grid .goal-toggle[aria-pressed="false"]')
+  assert.equal(await p.locator(".product-card .btn").first().isDisabled(), true)
+  async function qr(code) {
+    const svg = require("react-dom/server").renderToStaticMarkup(
+      require("react").createElement(require("qrcode.react").QRCodeSVG, {
+        value: code,
+        size: 320,
+        marginSize: 4,
+      }),
+    )
+    await p.evaluate(
+      (src) => {
+        sessionStorage.setItem("video", src)
+      },
+      "data:image/svg+xml;base64," +
+        Buffer.from(
+          svg.includes("xmlns=") ? svg : svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"'),
+        ).toString("base64"),
+    )
+  }
+  await p.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const src = sessionStorage.getItem("video")
+      const el = document.createElement("canvas")
+      el.width = el.height = 480
+      const ctx = el.getContext("2d"),
+        img = new Image()
+      img.src = src
+      await img.decode().catch((e) => {
+        console.error(e.message)
+        throw e
+      })
+      setInterval(() => ctx.drawImage(img, 80, 80), 100)
+      return el.captureStream(10)
+    }
+  })
+  const writer = require("zxing-wasm/writer")
+  writer.prepareZXingModule({
+    overrides: {
+      wasmBinary: require("node:fs").readFileSync(require.resolve("zxing-wasm/writer/zxing_writer.wasm")),
+    },
+  })
+  const microCode = "GGAR-POINT-MSK-001"
+  const micro = await writer.writeBarcode(microCode, { format: "MicroQRCode", scale: 12 })
+  assert.ok(micro.image, micro.error)
+  await p.evaluate(
+    (src) => sessionStorage.setItem("video", src),
+    "data:image/png;base64," + Buffer.from(await micro.image.arrayBuffer()).toString("base64"),
+  )
+  await p.route("**/game-points/scan", (r) => r.fulfill({ status: 503, body: "offline" }), { times: 1 })
+  const request = p.waitForRequest("**/game-points/scan")
+  await go("/scan")
+  assert.equal((await request).postDataJSON().qr_code, microCode)
+  await see("Сервер API не найден, обратитесь к техническому администратору")
+  await qr("point-2")
+  await go("/scan/2")
+  await t("Начать с камерой")
+  for (const [i, x] of ["В профиле", "Сканировать офисный QR", "Три"].entries()) {
+    await p.locator(".response").filter({ hasText: x }).click()
+    await t("Ответить")
+    await see("Верно!")
+    if (i === 0) {
+      await p.reload()
+      await see("Сохранено ответов")
+      await c(".scene-sheet .btn-red")
+    } else await t(i === 2 ? "Итоги задания" : "Следующий вопрос")
+  }
+  await see("Задание завершено")
+  assert.equal((await state()).awards[2], 20)
+  await go("/achievements")
+  await p.locator(".product-card").filter({ hasText: "Термокружка" }).locator(".btn").click()
+  await t("Подтвердить")
+  await see("Покупка оформлена")
+  await qr("point-3")
+  await go("/scan/3")
+  for (const id of ["3", "2", "1"]) {
+    if (id !== "3") await t("Отметить точку")
+    if (id !== "1") {
+      await c(".scene-sheet .btn-red")
+      await c(".find-object")
+      await qr("point-" + (Number(id) - 1))
+      await t("Сканировать этап")
+    }
+  }
+  await see("Задание завершено")
+  assert.equal((await state()).awards[3], 40)
+  await qr("point-3")
+  await go("/scan/3")
+
+  await see("Задание завершено")
+  assert.equal((await state()).balance, 700)
+  await go("/shop-wheel")
+  await c(".wheel-spin")
+  await p.waitForSelector(".wheel-result")
+  assert.equal((await state()).balance, 740)
+  for (let i = 1; i < 5; i++) {
+    await c(".wheel-result button")
+    await c(".wheel-spin")
+    await p.waitForSelector(".wheel-result")
+    if (i === 1) {
+      await p.locator(".wheel-result strong").filter({ hasText: "Премьера" }).waitFor()
+      assert.equal(await p.locator(".wheel-result button").innerText(), "Забрать")
+      assert.doesNotMatch(await p.locator(".wheel-result").innerText(), /Списано/)
+    }
+  }
+  await see("Приз ожидает выдачи")
+  await c(".wheel-result button")
+  await see("Попытки закончились")
+  await qr("GGAR1.test")
+  await go("/scan")
+  await see("Выход зарегистрирован")
+  await go("/shop")
+  await p.click('[aria-label="Уведомления"]')
+  const panel = p.locator(".notice-panel")
+  await panel.waitFor()
+  assert.equal(new URL(p.url()).pathname, "/shop")
+  await panel.getByText("Прочитано").click()
+  await panel.locator("[data-unread=false]").waitFor()
+  await panel.getByText("Напоминания").click()
+  await panel.locator("[name=enabled]").check()
+  await panel.locator("[name=start]").fill("08:45")
+  await panel.locator("[name=end]").fill("17:30")
+  await panel.getByText("Сохранить", { exact: true }).click()
+  await panel.getByText("Сохранено").waitFor()
+  await p.mouse.click(2, 2)
+  await panel.waitFor({ state: "detached" })
+  await p.click('[aria-label="Уведомления"]')
+  await panel.locator("[data-unread=false]").waitFor()
+  await panel.getByText("Напоминания").click()
+  assert.equal(await panel.locator("[name=start]").inputValue(), "08:45")
+  assert.equal(await panel.locator("[name=end]").inputValue(), "17:30")
+  await p.keyboard.press("Escape")
+  console.log("Notifications and reminders ok")
+  for (const [path, selector] of [
+    ["/", ".goal"],
+    ["/shop", ".goal-toggle"],
+    ["/profile", ".player-card"],
+    ["/achievements", ".unlock"],
+    ["/shop-wheel", ".wheel-stage"],
+    ["/notifications", ".notice-panel"],
+    ["/activity", ".card"],
+    ["/my-avatar", ".face"],
+  ]) {
+    await go(path)
+    await p.waitForSelector(selector)
+    await p.waitForTimeout(260)
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [768, 1024],
+      [1440, 900],
+    ]) {
+      await p.setViewportSize({ width, height })
+      await p.waitForTimeout(75)
+      const extra = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      if (extra > 1) errors.push(path + " " + width + " overflow " + extra)
+    }
+  }
+  assert.deepEqual(errors, [])
+  console.log("Employee scenarios passed")
+} catch (e) {
+  console.error(p?.url(), (await p?.innerText("body"))?.slice(-350))
+  throw e
+} finally {
+  await browser?.close()
+  await server.close()
+}

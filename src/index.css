@@ -780,9 +780,27 @@ h1, h2, p { margin: 0; }
 .auth-card h1 { font-size: 28px; margin-bottom: 6px; }
 .auth-card p { color: var(--muted); margin-bottom: 14px; }
 .auth-card label { margin-bottom: 12px; }
-.password-row { display: flex; gap: 8px; }
-.password-row input { min-width: 0; flex: 1; }
-.password-row button { border: 0; background: transparent; color: var(--red); font-weight: 700; }
+.password-field { margin-bottom: 12px; }
+.password-field label { margin-bottom: 6px; }
+.password-row { position: relative; }
+.password-row input { width: 100%; padding-right: 48px; }
+.password-row input::-ms-reveal { display: none; }
+.password-row button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #707580;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+.password-row input[type="text"] + button,
+.password-row button:is(:hover, :focus-visible) { color: var(--red); }
+.password-row button:focus-visible { outline: 2px solid var(--red); outline-offset: -4px; }
 .auth-submit { width: 100%; }
 .auth-switch { text-align: center; }
 .auth-switch a { color: var(--red); font-weight: 750; }
@@ -946,3 +964,26 @@ h1, h2, p { margin: 0; }
   .offer-top { grid-template-columns: 48px minmax(0,1fr); }
   .offer-top > :last-child { grid-column: 2; }
 }
+
+.office-display {
+  position: relative;
+  width: min(100%, 660px);
+  text-align: center;
+  padding: clamp(16px, 3vw, 32px);
+}
+.office-display h1 { font-size: clamp(20px, 4vw, 28px); }
+.office-display:has(.device-qr) h1 { padding-inline: 40px; }
+.office-display .round-close { position: absolute; top: clamp(10px, 3vw, 26px); right: 12px; }
+.office-display .device-qr { margin-bottom: 0; }
+.device-key.auth-card { margin: 16px auto 0; padding: 0; box-shadow: none; text-align: left; }
+.device-key .btn { width: 100%; }
+.device-qr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 12px;
+  margin: 12px auto;
+  text-align: center;
+}
+.device-qr small { max-width: 42ch; color: #555f72; line-height: 1.5; }
+.device-qr [role="alert"] { color: var(--red-deep); }

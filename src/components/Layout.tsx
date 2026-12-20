@@ -1,98 +1,190 @@
-import { NavLink, Outlet, useLocation } from "react-router-dom"
-import { user } from "../data/mock"
-import { IconBag, IconHome, IconTrophy, IconUser, IconQr } from "../icons"
-import { useAppState } from "../context"
-
+import { useContext } from "react"
+import { NoticeContext } from "../components/noticeContext"
+import { useLayoutEffect, useState } from "react"
+import { feature } from "../api/client"
+import { useLocation, NavLink, Outlet, Link } from "react-router-dom"
+import {
+  IconLogout,
+  IconPanel,
+  IconHome,
+  IconBag,
+  IconUser,
+  IconQr,
+  IconBell,
+  IconTasks,
+  IconTrophy,
+  IconCoin,
+} from "../icons"
+import { currentVisit, useMe, useVisit, coins, logout, useData } from "../api/client"
 const links = [
-  { to: "/", label: "Главная", icon: IconHome, end: true, key: "home" },
-  { to: "/shop", label: "Магазин", icon: IconBag, end: false, key: "shop" },
-  { to: "/leaderboard", label: "Таблица лидеров", icon: IconTrophy, end: false, key: "board" },
-  { to: "/profile", label: "Профиль", icon: IconUser, end: false, key: "profile" },
-]
+  ["/", "Главная", IconHome],
+  ["/shop", "Магазин", IconBag],
+  ["/scan", "Сканировать QR", IconQr],
+  ["/activity", "История", IconTasks],
+  ["/profile", "Профиль", IconUser],
+] as const
+export function Loading({
+  query,
+}: {
+  query: { error: Error | null; isPending: boolean; refetch: () => unknown }
+}) {
+  if (query.error)
+    return (
+      <p role="alert" className="wheel-alert">
+        {query.error.message}{" "}
+        <button className="btn btn-ghost" onClick={() => query.refetch()}>
+          Повторить
+        </button>
+      </p>
+    )
+  return query.isPending ? <p role="status">Загрузка…</p> : null
+}
+export function LogoutButton() {
+  const [pending, setPending] = useState(false)
+  return (
+    <button
+      className="logout-action"
+      type="button"
+      aria-label="Выйти из аккаунта"
+      title="Выйти из аккаунта"
+      disabled={pending}
+      onClick={async () => {
+        setPending(true)
+        try {
+          await logout()
+        } finally {
+          setPending(false)
+        }
+      }}
+    >
+      <IconLogout aria-hidden="true" />
+    </button>
+  )
+}
+export function Avatar() {
+  const m = useMe().data!
+  const equipped = m.equipped_items ?? []
+  const image = (pattern: RegExp) => equipped.find((i) => pattern.test(i.slot || ""))?.image_url
+  const src = image(/аватар|avatar/i) || m.avatar_url
+  const bg = image(/фон|background/i),
+    badge = image(/значок|badge|sticker/i),
+    frame = image(/рамк|frame/i)
+  return (
+    <span className="avatar user-picture">
+      {bg && <img className="photo-bg" src={bg} alt="" />}
+      {src ? (
+        <img className="photo-main" src={src} alt="" />
+      ) : (
+        (m.first_name[0] + m.last_name[0]).toUpperCase()
+      )}
+      {frame && <img className="photo-frame" src={frame} alt="" />}
+      {badge && <img className="photo-badge" src={badge} alt="" />}
+    </span>
+  )
+}
 
+export function Head({ title, subtitle }: { title: string; subtitle?: string }) {
+  const openNotices = useContext(NoticeContext)
+  const me = useMe(),
+    visit = useVisit(),
+    notices = useData<{ id: number }[]>("/me/notifications")
+  return (
+    <header className="profile-top">
+      <div>
+        <h1>{title}</h1>
+        {subtitle && <p>{subtitle}</p>}
+      </div>
+      <div className="profile-tools">
+        <span className="office-pill" style={{ visibility: visit.data ? "visible" : "hidden" }}>
+          {currentVisit(visit.data?.items[0])?.status === "open" ? "В офисе" : "Вне офиса"}
+        </span>
+        <Link className="coin-pill" to="/activity">
+          <IconCoin />
+          {coins(me.data!.wallet.balance)}
+        </Link>
+        <button
+          className="icon-btn"
+          aria-haspopup="dialog"
+          onClick={() => openNotices(false)}
+          aria-label="Уведомления"
+        >
+          <IconBell />
+          {!!notices.data?.length && <b className="bell-count">{notices.data.length}</b>}
+        </button>
+      </div>
+    </header>
+  )
+}
 export function Layout() {
-  const { photoUrl, office } = useAppState()
-  const homePath = office === "away" ? "/main-not-in-office" : office === "left" ? "/main-leaved-office" : "/"
-  const mobileLinks = [...links.slice(0,2), {to: "/scan/coffee", key: "scan", icon: IconQr, label: "Сканировать QR", end: false}, ...links.slice(2)]
-  const location = useLocation()
-  const homeActive =
-    location.pathname === "/" ||
-    location.pathname === "/main-not-in-office" ||
-    location.pathname === "/main-leaved-office"
-  const profileActive =
-    location.pathname.startsWith("/profile") ||
-    location.pathname === "/my-avatar" ||
-    location.pathname === "/create-avatar"
-  const shopActive = location.pathname === "/shop" || location.pathname === "/shop-achievements"
-  const wheelActive = location.pathname.startsWith("/shop-wheel")
-  const boardActive = location.pathname.startsWith("/leaderboard")
-
-  function isLinkActive(key: string) {
-    if (key === "home") return homeActive
-    if (key === "profile") return profileActive
-    if (key === "shop") return shopActive || wheelActive
-    if (key === "scan") return /^\/(scan\/|ar-)/.test(location.pathname)
-    return boardActive
+  const me = useMe(),
+    m = me.data!
+  const { pathname } = useLocation()
+  const section = pathname === "/profile-customization" ? "/profile" : pathname
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" })
+  }, [section])
+  function navigation(mobile: boolean) {
+    return (
+      <nav aria-label="Разделы" className={mobile ? "tabbar" : "side-nav"}>
+        {links.map(([to, label, Icon]) => (
+          <NavLink
+            key={to}
+            to={to}
+            aria-label={label}
+            className={({ isActive }) => {
+              const active =
+                isActive ||
+                (to === "/profile" && ["/my-avatar", "/profile-customization"].includes(pathname)) ||
+                (to === "/shop" && ["/shop-wheel", "/achievements"].includes(pathname)) ||
+                (to === "/scan" && pathname.startsWith("/ar/"))
+              return (mobile ? "tab" : "nav-link") + (active ? " active" : "")
+            }}
+          >
+            <Icon />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+        {!mobile && feature("ranking") && (
+          <NavLink className="nav-link" to="/leaderboard">
+            <IconTrophy aria-hidden="true" />
+            Рейтинг
+          </NavLink>
+        )}
+        {!mobile && ["manager", "admin"].includes(m.role) && (
+          <NavLink className="nav-link" to="/admin">
+            <IconPanel aria-hidden="true" />
+            Панель
+          </NavLink>
+        )}
+      </nav>
+    )
   }
-
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <img width="36" height="36" src="/design/brand.png" alt="" />
-          <span>AR Game</span>
+          <img src="/design/brand.png" width="36" height="36" alt="" />
+          AR Game
         </div>
-        <nav className="side-nav" aria-label="Разделы">
-          {links.map((link) => {
-            const Icon = link.icon
-            return (
-              <NavLink
-                key={link.to}
-                to={link.key === "home" ? homePath : link.to}
-                end={link.end}
-                className={() => (isLinkActive(link.key) ? "nav-link active" : "nav-link")}
-              >
-                <Icon />
-                <span>{link.label}</span>
-              </NavLink>
-            )
-          })}
-        </nav>
-        <details className="account-menu"><summary className="side-user">
-          <Avatar photoUrl={photoUrl} size="sm" />
-          <div>
-            <strong>{user.shortName}</strong>
-            <span>{user.role}</span>
-          </div>
-        </summary><NavLink to="/auth-2">Выйти</NavLink></details>
+        {navigation(false)}
+        <div className="account-menu">
+          <Link className="side-user" to="/profile" title={m.full_name}>
+            <Avatar />
+            <div>
+              <strong>
+                {m.first_name} {m.last_name}
+              </strong>
+              <span>{m.department?.name}</span>
+            </div>
+          </Link>
+          <LogoutButton />
+        </div>
       </aside>
-      <div className="workspace">
+      <main className="workspace">
+        <Loading query={me} />
         <Outlet />
-      </div>
-      <nav className="tabbar" aria-label="Разделы">
-        {mobileLinks.map((link) => {
-          const Icon = link.icon
-          return (
-            <NavLink
-              key={link.to}
-              to={link.key === "home" ? homePath : link.to}
-              end={link.end}
-              className={() => (isLinkActive(link.key) ? "tab active" : "tab")}
-            >
-              <Icon />
-              <span>{link.key === "board" ? "Лидеры" : link.label}</span>
-            </NavLink>
-          )
-        })}
-      </nav>
+      </main>
+      {navigation(true)}
     </div>
-  )
-}
-
-export function Avatar({ photoUrl, size }: { photoUrl: string | null; size: "sm" | "lg" }) {
-  return (
-    <span className={size === "lg" ? "avatar avatar-lg" : "avatar"}>
-      {photoUrl ? <img src={photoUrl} alt="" /> : user.initials}
-    </span>
   )
 }
