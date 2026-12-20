@@ -88,12 +88,12 @@ def test_game_constructor_end_to_end(client, admin, auth):
                     json={"answers": [{"question_id": q["id"], "option_id": correct}]})
     assert r.json()["coins_awarded"] == 12  # индивидуальная награда задания
 
-    # выданное задание: вопросы менять нельзя, удалять нельзя
+    # Правка и удаление сохраняют завершённое назначение.
     r = client.patch(f"{A}/tasks/{task['id']}", headers=admin, json={"questions": [
         {"text": "?", "options": [{"text": "a", "is_correct": True}, {"text": "b"}]}]})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "TASK_IN_USE"
-    assert client.delete(f"{A}/tasks/{task['id']}", headers=admin).status_code == 409
-    assert client.patch(f"{A}/tasks/{task['id']}", headers=admin, json={"is_active": False}).json()["is_active"] is False
+    assert r.status_code == 200 and r.json()["id"] == task["id"]
+    assert client.delete(f"{A}/tasks/{task['id']}", headers=admin).status_code == 204
+    assert client.patch(f"{A}/tasks/{task['id']}", headers=admin, json={"is_active": False}).status_code == 404
 
     route = client.post(f"{A}/tasks", headers=admin, json={"title": "Маршрут", "task_type": "route"}).json()
     r = client.put(f"{A}/tasks/{route['id']}/route-points", headers=admin, json={"game_point_ids": [p2["id"], p1["id"]]})

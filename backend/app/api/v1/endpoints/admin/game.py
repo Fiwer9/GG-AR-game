@@ -71,11 +71,13 @@ def get_task(task_id: int, admin: AdminUser, db: DbSession) -> dict:
 
 @router.patch("/tasks/{task_id}", response_model=AdminTaskView)
 def update_task(task_id: int, data: TaskUpdate, admin: AdminUser, db: DbSession) -> dict:
+    """Обновить игру с прежним ID. Выданные назначения сохраняют свои условия."""
     return svc.task_view(db, svc.update_task(db, admin, task_id, data.model_dump(exclude_unset=True)))
 
 
 @router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_task(task_id: int, admin: AdminUser, db: DbSession) -> None:
+    """Скрыть игру из каталога и новых выдач с сохранением истории."""
     svc.delete_task(db, admin, task_id)
 
 
@@ -95,7 +97,7 @@ def unlink_task(task_id: int, point_id: int, admin: AdminUser, db: DbSession) ->
 
 @router.put("/tasks/{task_id}/route-points", response_model=AdminTaskView)
 def set_route_points(task_id: int, data: RoutePointsRequest, admin: AdminUser, db: DbSession) -> dict:
-    """Шаги маршрута в заданном порядке."""
+    """Обновить шаги маршрута для будущих назначений."""
     svc.set_route_points(db, admin, task_id, data.game_point_ids)
     return svc.task_view(db, svc.get_task(db, task_id))
 

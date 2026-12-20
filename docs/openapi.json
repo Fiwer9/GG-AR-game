@@ -3255,6 +3255,7 @@
           "Admin: game points & tasks"
         ],
         "summary": "Update Task",
+        "description": "Обновить игру с прежним ID. Выданные назначения сохраняют свои условия.",
         "operationId": "update_task_api_v1_admin_tasks__task_id__patch",
         "security": [
           {
@@ -3310,6 +3311,7 @@
           "Admin: game points & tasks"
         ],
         "summary": "Delete Task",
+        "description": "Скрыть игру из каталога и новых выдач с сохранением истории.",
         "operationId": "delete_task_api_v1_admin_tasks__task_id__delete",
         "security": [
           {
@@ -3459,7 +3461,7 @@
           "Admin: game points & tasks"
         ],
         "summary": "Set Route Points",
-        "description": "Шаги маршрута в заданном порядке.",
+        "description": "Обновить шаги маршрута для будущих назначений.",
         "operationId": "set_route_points_api_v1_admin_tasks__task_id__route_points_put",
         "security": [
           {

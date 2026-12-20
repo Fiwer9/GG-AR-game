@@ -1,6 +1,6 @@
 from sqlalchemy import JSON
 from datetime import datetime
-from sqlalchemy import String, Text, Boolean, Integer, DateTime, CheckConstraint, func
+from sqlalchemy import String, Text, Boolean, Integer, ForeignKey, DateTime, CheckConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 from app.infrastructure.database.base import Base
 
@@ -21,3 +21,5 @@ class Task(Base):
 
     lifecycle: Mapped[str] = mapped_column(String(16), server_default="published")
     presentation: Mapped[dict | None] = mapped_column(JSON)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

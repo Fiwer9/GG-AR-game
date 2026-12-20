@@ -29,6 +29,7 @@
 import random
 from datetime import datetime, timedelta
 from typing import Any
+from types import SimpleNamespace
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -115,14 +116,28 @@ def _save_state(completion: TaskCompletion, state: dict[str, Any]) -> None:
     completion.answers = dict(state)
 
 
-def _load(db: Session, assignment_id: int, user_id: int) -> tuple[TaskAssignment, TaskCompletion, Task]:
+def _frozen_task(completion):
+    return SimpleNamespace(**completion.answers["snapshot"]["task"])
+
+
+def _frozen_options(completion, question_ids):
+    ids = set(question_ids)
+    return {q["id"]: [SimpleNamespace(question_id=q["id"], **option) for option in q["options"]]
+            for q in completion.answers["snapshot"]["questions"] if q["id"] in ids}
+
+
+def _frozen_rewards(completion):
+    return settings_service.RewardSettings.model_validate(completion.answers["snapshot"]["rewards"])
+
+
+def _load(db: Session, assignment_id: int, user_id: int) -> tuple[TaskAssignment, TaskCompletion, SimpleNamespace]:
     assignment = db.get(TaskAssignment, assignment_id)
     if assignment is None or assignment.user_id != user_id:
         raise AppError(404, "ASSIGNMENT_NOT_FOUND", "Задание не найдено")
     completion = db.execute(
         select(TaskCompletion).where(TaskCompletion.assignment_id == assignment.id)
     ).scalar_one()
-    task = db.get(Task, assignment.task_id)
+    task = _frozen_task(completion)
     return assignment, completion, task
 
 
@@ -178,14 +193,14 @@ def _award(
     ).credited
 
 
-def _first_action_bonus(db: Session, user_id: int, assignment_id: int) -> int:
+def _first_action_bonus(db: Session, user_id: int, assignment_id: int, amount: int) -> int:
     key = f"first_action:{user_id}:{business_today().isoformat()}"
     if coin_service.find_by_key(db, key) is not None:
         return 0
     return _award(
         db,
         user_id,
-        settings_service.get(db).rewards.daily_first_action,
+        amount,
         reason="Бонус за первое игровое действие дня",
         source_type=gc.SOURCE_FIRST_ACTION,
         source_id=assignment_id,
@@ -201,8 +216,8 @@ def _cooldown_seconds(task: Task, rule: ContentRepeatRule | None, cooldown_days:
     return int(cooldown_days.get(task.task_type, 30)) * 86400
 
 
-def _pick_task(db: Session, user_id: int, point: GamePoint) -> Task | None:
-    candidates = db.execute(
+def _pick_task(db: Session, user_id: int, point: GamePoint, *, lock: bool = False) -> Task | None:
+    query = (
         select(Task, ContentRepeatRule)
         .join(PointTaskPool, PointTaskPool.task_id == Task.id)
         .outerjoin(ContentRepeatRule, ContentRepeatRule.task_id == Task.id)
@@ -210,11 +225,20 @@ def _pick_task(db: Session, user_id: int, point: GamePoint) -> Task | None:
             PointTaskPool.game_point_id == point.id,
             PointTaskPool.is_active.is_(True),
             Task.is_active.is_(True),
+            Task.deleted_at.is_(None),
             Task.task_type.in_(GAME_TYPES),
         )
-    ).all()
+    ).order_by(Task.id)
+    if lock:
+        query = query.with_for_update(of=Task, read=True).execution_options(populate_existing=True)
+    candidates = db.execute(query).all()
     if not candidates:
         return None
+    if lock:
+        ids = [task.id for task, _ in candidates]
+        fresh_rules = {rule.task_id: rule for rule in db.scalars(select(ContentRepeatRule)
+                       .where(ContentRepeatRule.task_id.in_(ids)).execution_options(populate_existing=True))}
+        candidates = [(task, fresh_rules.get(task.id)) for task, _ in candidates]
 
     now = utcnow()
     cooldown_days = settings_service.get(db).cooldown_days.model_dump()
@@ -243,6 +267,10 @@ def _pick_task(db: Session, user_id: int, point: GamePoint) -> Task | None:
 
     available: list[Task] = []
     for task, rule in candidates:
+        if lock and not db.scalar(select(PointTaskPool.id).where(
+                PointTaskPool.task_id == task.id, PointTaskPool.game_point_id == point.id,
+                PointTaskPool.is_active).limit(1)):
+            continue
         last = last_assigned.get(task.id)
         if last is not None and now - last < timedelta(seconds=_cooldown_seconds(task, rule, cooldown_days)):
             continue
@@ -271,7 +299,14 @@ def _create_assignment(db: Session, user_id: int, point: GamePoint, task: Task) 
     db.add(assignment)
     db.flush()
 
-    state: dict[str, Any] = {"game_point_id": point.id, "local_date": business_today(now).isoformat()}
+    snapshot = {
+        "task": {key: getattr(task, key) for key in (
+            "id", "title", "description", "task_type", "presentation", "reward_coins")},
+        "rewards": settings_service.get(db).rewards.model_dump(),
+        "questions": [],
+    }
+    state: dict[str, Any] = {"game_point_id": point.id, "local_date": business_today(now).isoformat(),
+                             "snapshot": snapshot}
     if task.task_type == "route":
         state["route"] = {"point_ids": _route_point_ids(db, task.id), "completed_point_ids": []}
     else:
@@ -281,6 +316,11 @@ def _create_assignment(db: Session, user_id: int, point: GamePoint, task: Task) 
         elif task.task_type == "blitz":
             questions = questions[: gc.BLITZ_QUESTIONS_COUNT]
         opts = _options(db, [q.id for q in questions])
+        snapshot["questions"] = [
+            {"id": q.id, "text": q.text, "question_type": q.question_type,
+             "options": [{"id": o.id, "text": o.text, "is_correct": o.is_correct}
+                         for o in opts.get(q.id, [])]} for q in questions
+        ]
         order: dict[str, list[int]] = {}
         for q in questions:
             ids = [o.id for o in opts[q.id]]
@@ -336,7 +376,7 @@ def scan_game_point(db: Session, user_id: int, qr_code: str) -> dict[str, Any]:
             return {"status": "existing", "assignment": build_assignment_view(db, a, c), "route_step": None}
 
     # 3. Новое задание из пула точки.
-    task = _pick_task(db, user_id, point)
+    task = _pick_task(db, user_id, point, lock=True)
     if task is None:
         db.commit()
         return {"status": "no_task_available", "assignment": None, "route_step": None}
@@ -388,7 +428,7 @@ def submit_assignment_answer(
         current_index = next((i for i, qid in enumerate(question_ids) if str(qid) not in submitted), len(question_ids))
         next_question = next((q for q in (assignment_view.get("questions") or []) if q["id"] == question_ids[current_index]), None) if current_index < len(question_ids) else None
         correct_option_id = next(
-            o.id for o in _options(db, [question_id])[question_id] if o.is_correct
+            o.id for o in _frozen_options(completion, [question_id]).get(question_id, []) if o.is_correct
         )
         return {
             "assignment_id": assignment.id,
@@ -422,7 +462,7 @@ def submit_assignment_answer(
             "current_question_index": current_index,
         })
 
-    options = _options(db, [question_id])[question_id]
+    options = _frozen_options(completion, [question_id]).get(question_id, [])
     correct_option_id = next((o.id for o in options if o.is_correct), None)
     if correct_option_id is None:
         raise AppError(409, "QUESTION_CONFIGURATION_ERROR", "У вопроса не настроен правильный вариант ответа")
@@ -434,7 +474,7 @@ def submit_assignment_answer(
     assignment.status = "in_progress"
     state["results"] = results
 
-    rewards = settings_service.get(db).rewards
+    rewards = _frozen_rewards(completion)
     coins_awarded = 0
     bonus_awarded = 0
     reward_requested_this_answer = 0
@@ -448,14 +488,14 @@ def submit_assignment_answer(
             source_id=assignment.id,
             key=f"task:{assignment.id}:question:{question_id}",
         )
-        bonus_awarded = _first_action_bonus(db, user_id, assignment.id)
+        bonus_awarded = _first_action_bonus(db, user_id, assignment.id, rewards.daily_first_action)
 
     all_answered = len(submitted) == len(question_ids)
     if all_answered and task.task_type == "other" and all(results.values()):
         reward_requested_this_answer = task.reward_coins
         coins_awarded = _award(db, user_id, task.reward_coins, reason=f"Задание «{task.title}»",
                                source_type=gc.SOURCE_TASK, source_id=assignment.id, key=f"task:{assignment.id}")
-        bonus_awarded = _first_action_bonus(db, user_id, assignment.id)
+        bonus_awarded = _first_action_bonus(db, user_id, assignment.id, rewards.daily_first_action)
     if all_answered:
         correct_count = sum(bool(value) for value in results.values())
         all_correct = correct_count == len(question_ids)
@@ -536,7 +576,7 @@ def complete_assignment(db: Session, user_id: int, assignment_id: int, answers: 
 
     correct_ids = {
         o.question_id: o.id
-        for opts in _options(db, question_ids).values()
+        for opts in _frozen_options(completion, question_ids).values()
         for o in opts
         if o.is_correct
     }
@@ -544,7 +584,7 @@ def complete_assignment(db: Session, user_id: int, assignment_id: int, answers: 
     correct = sum(results.values())
     all_correct = bool(question_ids) and correct == len(question_ids)
 
-    rewards = settings_service.get(db).rewards
+    rewards = _frozen_rewards(completion)
     # Task.reward_coins > 0 — индивидуальная награда, заданная администратором
     # (для блица — за каждый правильный ответ); 0 — значение из общих настроек.
     if task.task_type == "blitz":
@@ -563,7 +603,7 @@ def complete_assignment(db: Session, user_id: int, assignment_id: int, answers: 
             source_id=assignment.id,
             key=f"task:{assignment.id}",
         )
-        bonus = _first_action_bonus(db, user_id, assignment.id)
+        bonus = _first_action_bonus(db, user_id, assignment.id, rewards.daily_first_action)
 
     now = utcnow()
     assignment.status = "completed"
@@ -602,7 +642,7 @@ def complete_assignment(db: Session, user_id: int, assignment_id: int, answers: 
 def _process_route_step(
     db: Session, user_id: int, assignment: TaskAssignment, completion: TaskCompletion, point: GamePoint
 ) -> dict[str, Any]:
-    task = db.get(Task, assignment.task_id)
+    task = _frozen_task(completion)
     state = _state(completion)
     route = dict(state["route"])
     point_ids: list[int] = list(route["point_ids"])
@@ -620,7 +660,7 @@ def _process_route_step(
 
     step_no = len(done) + 1
     done.append(point.id)
-    rewards = settings_service.get(db).rewards
+    rewards = _frozen_rewards(completion)
     credited = _award(
         db, user_id, task.reward_coins or rewards.route_step,
         reason=f"Маршрут «{task.title}»: точка {step_no}",
@@ -628,7 +668,7 @@ def _process_route_step(
         source_id=assignment.id,
         key=f"route:{assignment.id}:step:{step_no}",
     )
-    bonus = _first_action_bonus(db, user_id, assignment.id)
+    bonus = _first_action_bonus(db, user_id, assignment.id, rewards.daily_first_action)
 
     finished = len(done) == len(point_ids)
     completion_bonus = 0
@@ -698,7 +738,7 @@ def _point_brief(point: GamePoint | None) -> dict[str, Any] | None:
 
 
 def build_assignment_view(db: Session, assignment: TaskAssignment, completion: TaskCompletion) -> dict[str, Any]:
-    task = db.get(Task, assignment.task_id)
+    task = _frozen_task(completion)
     state = completion.answers or {}
     point = db.get(GamePoint, state["game_point_id"]) if state.get("game_point_id") else None
     finished = assignment.status in ("completed", "expired")
@@ -706,8 +746,8 @@ def build_assignment_view(db: Session, assignment: TaskAssignment, completion: T
     questions_view = None
     if task.task_type != "route":
         qids: list[int] = state.get("question_order", [])
-        qs = {q.id: q for q in db.execute(select(Question).where(Question.id.in_(qids))).scalars()} if qids else {}
-        opts = {o.id: o for lst in _options(db, qids).values() for o in lst}
+        qs = {q["id"]: SimpleNamespace(**q) for q in state["snapshot"]["questions"]}
+        opts = {o.id: o for lst in _frozen_options(completion, qids).values() for o in lst}
         submitted = state.get("submitted", {})
         results = state.get("results", {})
         questions_view = []
@@ -802,9 +842,8 @@ def today(db: Session, user_id: int) -> dict[str, Any]:
 def activity(db: Session, user_id: int, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
     total = db.execute(select(func.count(TaskAssignment.id)).where(TaskAssignment.user_id == user_id)).scalar_one()
     rows = db.execute(
-        select(TaskAssignment, TaskCompletion, Task)
+        select(TaskAssignment, TaskCompletion)
         .join(TaskCompletion, TaskCompletion.assignment_id == TaskAssignment.id)
-        .join(Task, Task.id == TaskAssignment.task_id)
         .where(TaskAssignment.user_id == user_id)
         .order_by(TaskAssignment.assigned_at.desc(), TaskAssignment.id.desc())
         .limit(limit)
@@ -812,7 +851,8 @@ def activity(db: Session, user_id: int, limit: int, offset: int) -> tuple[list[d
     ).all()
     now = utcnow()
     items = []
-    for a, c, t in rows:
+    for a, c in rows:
+        t = _frozen_task(c)
         _expire_if_needed(a, c, now)
         state = c.answers or {}
         items.append({

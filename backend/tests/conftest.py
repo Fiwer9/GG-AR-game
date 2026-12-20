@@ -12,6 +12,7 @@ os.environ["DATABASE_URL"] = os.environ.get(
 )
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-for-pytest-0123456789")
 os.environ["GLOBAL_ADMIN_ENABLED"] = "true"
+os.environ["LEADERBOARD_ENABLED"] = "false"
 os.environ["GAME_REQUIRES_VISIT"] = "false"
 os.environ["JOBS_ENABLED"] = "false"
 os.environ["LEGACY_VISIT_API"] = "true"

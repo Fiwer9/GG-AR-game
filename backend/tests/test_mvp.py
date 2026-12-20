@@ -159,7 +159,7 @@ def test_draft_route(client, admin, auth, db):
     assert points[0]["available"] and "qr_code" not in points[0]
     assignment = client.post(API + "/game-points/scan", headers=auth, json={"qr_code": "QR-0"}).json()["assignment"]
     assert len(assignment["task"]["presentation"]["stages"]) == 3
-    assert client.patch(url, headers=admin, json={"title": "Изменение"}).status_code == 409
+    assert client.patch(url, headers=admin, json={"title": "Изменение"}).status_code == 200
     assert client.post(url + "/versions", headers=admin).json()["lifecycle"] == "draft"
 
 

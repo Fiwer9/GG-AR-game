@@ -1,3 +1,4 @@
+from app.utils.time import utcnow
 """Конструктор игровых точек и заданий (ТЗ v4, п. 4.7, 4.9, 4.19)."""
 from typing import Any
 
@@ -30,7 +31,7 @@ def point_view(db: Session, p: GamePoint) -> dict[str, Any]:
     tasks = db.execute(
         select(Task.id, Task.title, Task.task_type, PointTaskPool.is_active)
         .join(PointTaskPool, PointTaskPool.task_id == Task.id)
-        .where(PointTaskPool.game_point_id == p.id)
+        .where(PointTaskPool.game_point_id == p.id, Task.deleted_at.is_(None))
         .order_by(Task.id)
     ).all()
     return {
@@ -132,7 +133,7 @@ def task_view(db: Session, t: Task) -> dict[str, Any]:
 
 
 def list_tasks(db: Session, task_type: str | None, is_active: bool | None, q: str | None) -> list[dict]:
-    conds = []
+    conds = [Task.deleted_at.is_(None)]
     if task_type:
         conds.append(Task.task_type == task_type)
     if is_active is not None:
@@ -142,8 +143,11 @@ def list_tasks(db: Session, task_type: str | None, is_active: bool | None, q: st
     return [task_view(db, t) for t in db.execute(select(Task).where(*conds).order_by(Task.id)).scalars()]
 
 
-def get_task(db: Session, task_id: int) -> Task:
-    t = db.get(Task, task_id)
+def get_task(db: Session, task_id: int, *, lock: bool = False) -> Task:
+    stmt = select(Task).where(Task.id == task_id, Task.deleted_at.is_(None))
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    t = db.scalar(stmt)
     if t is None:
         raise AppError(404, "TASK_NOT_FOUND", "Задание не найдено")
     return t
@@ -238,11 +242,11 @@ def validate_publication(db, task, questions):
 
 
 def update_task(db: Session, admin: User, task_id: int, data: dict[str, Any]) -> Task:
-    t = get_task(db, task_id)
-    if assignments_count(db, t.id) and any(
-            name in data and data[name] != getattr(t, name)
-            for name in ("title", "description", "reward_coins", "presentation")):
-        raise AppError(409, "TASK_IN_USE", "Создайте новую версию задания")
+    t = get_task(db, task_id, lock=True)
+    before = task_view(db, t)
+    for field in ("title", "task_type", "is_active"):
+        if field in data and data[field] is None:
+            raise AppError(422, "INVALID_TASK", f"Поле {field} не может быть пустым")
     if "presentation" in data:
         t.presentation = data["presentation"]
     previous = t.lifecycle
@@ -251,43 +255,52 @@ def update_task(db: Session, admin: User, task_id: int, data: dict[str, Any]) ->
         data["is_active"] = t.lifecycle == "published"
     elif "is_active" in data:
         t.lifecycle = "published" if data["is_active"] else "disabled"
-    if "task_type" in data and data["task_type"] != t.task_type and assignments_count(db, t.id):
-        raise AppError(409, "TASK_IN_USE", "Нельзя менять тип задания, которое уже выдавалось")
     for f in ("title", "description", "task_type", "reward_coins", "is_active"):
         if f in data:
             setattr(t, f, data[f] if f != "reward_coins" else (data[f] or 0))
     if "questions" in data:
-        if assignments_count(db, t.id):
-            raise AppError(409, "TASK_IN_USE",
-                           "Задание уже выдавалось — вопросы менять нельзя. Отключите его и создайте новое.")
-        _validate_questions(t.task_type, data["questions"] or [])
+        if t.lifecycle != "draft" or data["questions"]:
+            _validate_questions(t.task_type, data["questions"] or [])
         _write_questions(db, t.id, data["questions"] or [])
     db.flush()
-    if t.is_active and (previous == "draft" or data.get("lifecycle") or t.presentation):
-        validate_publication(db, t, _questions_view(db, t.id))
+    questions = _questions_view(db, t.id)
+    if t.is_active:
+        if t.task_type != "route" or t.presentation:
+            validate_publication(db, t, questions)
+        else:
+            _validate_questions(t.task_type, questions)
+            has_route = len(before["game_points"]) >= 2 and all(
+                p["link_active"] and db.get(GamePoint, p["id"]).is_active for p in before["game_points"])
+            if not has_route and (before["task_type"] != "route" or previous != "published"):
+                raise AppError(400, "INVALID_ROUTE", "Перед публикацией задайте не менее двух активных точек")
+    elif questions:
+        _validate_questions(t.task_type, questions)
     _validate_reward(t.task_type, t.reward_coins)
     if "repeat_rule" in data:
         _write_rule(db, t.id, data["repeat_rule"])
-    audit_service.log(db, admin.id, "task_updated", "task", t.id,
-                      {k: v for k, v in data.items() if k != "questions"} | ({"questions": "replaced"}
-                                                                              if "questions" in data else {}))
+    db.flush()
+    after = task_view(db, t)
+    changes = {key: {"from": before[key], "to": after[key]} for key in (
+        "title", "description", "task_type", "reward_coins", "is_active", "lifecycle",
+        "presentation", "questions", "repeat_rule") if before[key] != after[key]}
+    audit_service.log(db, admin.id, "task_updated", "task", t.id, changes)
     db.commit()
     db.refresh(t)
     return t
 
 
 def delete_task(db: Session, admin: User, task_id: int) -> None:
-    t = get_task(db, task_id)
-    if assignments_count(db, t.id):
-        raise AppError(409, "TASK_IN_USE", "Задание уже выдавалось — его можно только отключить (is_active=false)")
+    t = get_task(db, task_id, lock=True)
+    t.deleted_at = utcnow()
+    t.deleted_by = admin.id
+    t.is_active = False
     audit_service.log(db, admin.id, "task_deleted", "task", t.id, {"title": t.title})
-    db.delete(t)
     db.commit()
 
 
 def link_task(db: Session, admin: User, task_id: int, data: dict[str, Any]) -> list[int]:
     """Привязка задания к точкам: явный список, все точки офиса и/или зоны."""
-    t = get_task(db, task_id)
+    t = get_task(db, task_id, lock=True)
     if t.task_type == "route":
         raise AppError(400, "ROUTE_USE_ROUTE_POINTS", "Для маршрута используйте PUT /admin/tasks/{id}/route-points")
     conds = []
@@ -315,7 +328,7 @@ def link_task(db: Session, admin: User, task_id: int, data: dict[str, Any]) -> l
 
 
 def unlink_task(db: Session, admin: User, task_id: int, point_id: int) -> None:
-    if get_task(db, task_id).task_type == "route":
+    if get_task(db, task_id, lock=True).task_type == "route":
         raise AppError(409, "ROUTE_USE_ROUTE_POINTS", "Обновите маршрут целиком")
     row = db.execute(select(PointTaskPool).where(PointTaskPool.task_id == task_id,
                                                  PointTaskPool.game_point_id == point_id)).scalar_one_or_none()
@@ -328,11 +341,9 @@ def unlink_task(db: Session, admin: User, task_id: int, point_id: int) -> None:
 
 def set_route_points(db: Session, admin: User, task_id: int, point_ids: list[int]) -> None:
     """Порядок шагов маршрута = порядок point_task_pool.id, поэтому связи пересоздаются."""
-    t = get_task(db, task_id)
+    t = get_task(db, task_id, lock=True)
     if t.task_type != "route":
         raise AppError(400, "NOT_A_ROUTE", "Задание не является маршрутом")
-    if assignments_count(db, t.id):
-        raise AppError(409, "TASK_IN_USE", "Создайте новую версию маршрута")
     if t.is_active and t.presentation and len(point_ids) != 3:
         raise AppError(400, "INVALID_ROUTE", "Укажите три точки")
     if len(point_ids) < 2 or len(set(point_ids)) != len(point_ids):
@@ -340,12 +351,18 @@ def set_route_points(db: Session, admin: User, task_id: int, point_ids: list[int
     found = set(db.execute(select(GamePoint.id).where(GamePoint.id.in_(point_ids))).scalars())
     if found != set(point_ids):
         raise AppError(404, "GAME_POINT_NOT_FOUND", "Точки не найдены", {"missing": sorted(set(point_ids) - found)})
+    if t.is_active:
+        inactive = db.scalar(select(GamePoint.id).where(GamePoint.id.in_(point_ids), ~GamePoint.is_active).limit(1))
+        if inactive is not None:
+            raise AppError(400, "INVALID_ROUTE", "В опубликованном маршруте нужны активные точки")
+    previous_ids = list(db.scalars(select(PointTaskPool.game_point_id)
+                                  .where(PointTaskPool.task_id == t.id).order_by(PointTaskPool.id)))
     db.execute(delete(PointTaskPool).where(PointTaskPool.task_id == t.id))
     db.flush()
     for pid in point_ids:
         db.add(PointTaskPool(game_point_id=pid, task_id=t.id, is_active=True))
         db.flush()
-    audit_service.log(db, admin.id, "route_points_set", "task", t.id, {"game_point_ids": point_ids})
+    audit_service.log(db, admin.id, "route_points_set", "task", t.id, {"game_point_ids": {"from": previous_ids, "to": point_ids}})
     try:
         db.commit()
     except IntegrityError:
