@@ -35,6 +35,15 @@ try {
   await p.waitForURL("**/profile")
   await see("Аватар выбран")
   assert.deepEqual((await state()).avatar, { character: "female", face: 2, outfit: 2 })
+  await p.click('a.btn[href="/leaderboard"]')
+  await see("А. Смирнова")
+  await see("50%")
+  for (const period of ["month", "three_years"]) {
+    const response = p.waitForResponse("**/leaderboard?period=" + period)
+    await p.getByLabel("Период", { exact: true }).selectOption(period)
+    assert.equal((await response).status(), 200)
+    await see("30%")
+  }
   await go("/my-avatar")
   await c(".face:first-child")
   await c(".round-close")
@@ -49,8 +58,16 @@ try {
   await p.getByLabel("Категория").selectOption("")
   await c(".goal-toggle")
   await p.waitForSelector('.goal-toggle[aria-pressed="true"]')
+  await p.route("**/game-points", r => r.fulfill({ json: [
+    {id: 4, name: "Библиотека", status: "unavailable", available: false, assignment_id: null},
+    {id: 3, name: "Переговорная", status: "completed", available: false, assignment_id: 7},
+  ] }))
   await go("/")
   await see("Альфа-лис")
+  await see("Проверить QR")
+  assert.equal(await p.locator(".point a[href='/scan/4']").count(), 1)
+  assert.equal(await p.locator(".point a[href='/ar/7']").count(), 1)
+  await p.unroute("**/game-points")
   await go("/achievements")
   await see("Термокружка")
   const target = p.locator(".merch-grid .goal-toggle").first()

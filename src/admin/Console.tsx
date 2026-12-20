@@ -332,6 +332,17 @@ function ActivitySwitch({ row, section, url }: { row: Row; section: string; url:
     </div>
   )
 }
+function PointGames({ point }: { point: Row }) {
+  const games = useData<Row[]>("/admin/tasks")
+  if (!games.data) return <small>{games.isError ? "Не удалось проверить игры" : "Проверяем игры…"}</small>
+  const linked = records(games.data).filter(game =>
+    ((game.game_points ?? []) as Row[]).some(link => link.id === point.id && link.link_active !== false) ||
+    ((point.tasks ?? []) as Row[]).some(link => link.id === game.id && link.link_active !== false)
+  )
+  const enabled = linked.filter(game => game.is_active ?? game.lifecycle === "published")
+  return <small>{!linked.length ? "Привяжите игру" : !enabled.length ? "Все игры выключены" : "Включено игр: " + enabled.length + " из " + linked.length}</small>
+}
+
 function List({ section: s, admin, officeId }: Props & { officeId?: number }) {
   const path = (admin ? "/admin/" : "/manager/") + (s.path === "wheel" ? "settings" : s.path)
   const [filters, set] = useState<Record<string, string>>(
@@ -507,6 +518,9 @@ function List({ section: s, admin, officeId }: Props & { officeId?: number }) {
         </form>
       )}
       {notice && <p role="status">{notice}</p>}
+      {s.path === "game-points" && (
+        <p>Тумблер управляет видимостью точки. Для выдачи задания нужна включённая игра с вопросами или начало маршрута. Сервер учитывает лимиты и интервал повтора для каждого сотрудника.</p>
+      )}
       <Loading query={query} />
       {data && (
         <>
@@ -591,6 +605,7 @@ function List({ section: s, admin, officeId }: Props & { officeId?: number }) {
                                     ? String((r.manager as Row)?.full_name ?? r.manager_name ?? "—")
                                     : display(r[k])}
                                 </b>
+                                {admin && s.path === "game-points" && k === "name" && <PointGames point={r} />}
                               </span>
                             ))
                         )}

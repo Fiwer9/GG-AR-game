@@ -41,7 +41,7 @@ function PointRow({ p, open, title }: { p: Point; open: boolean; title?: string 
   const label = finished
     ? statuses[p.status]
     : !p.available
-      ? "Нет доступных заданий"
+      ? "Нет задания для вас"
       : !active
         ? "Нужен вход в офис"
         : statuses[p.status] || "Доступна"
@@ -85,6 +85,8 @@ function PointRow({ p, open, title }: { p: Point; open: boolean; title?: string 
         <Link className="btn btn-red" to={p.assignment_id ? "/ar/" + p.assignment_id : "/scan/" + p.id}>
           {p.assignment_id ? "Продолжить" : "Можно выполнить"}
         </Link>
+      ) : open && !finished && !p.assignment_id && p.status === "unavailable" ? (
+        <Link className="btn" to={"/scan/" + p.id}><IconQr /> Проверить QR</Link>
       ) : (
         <button className="btn btn-muted" disabled>
           <IconLock />

@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useState } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom"
 import { feature, api, cache, save, useSession, useMe, type S, logout } from "./api/client"
-import { Layout, Loading } from "./components/Layout"
+import { Layout, Loading, Spinner } from "./components/Layout"
 import { AuthPage } from "./pages/AuthPage"
 import { AvatarPage } from "./pages/AvatarPage"
 import { LeaderboardPage } from "./pages/LeaderboardPage"
@@ -26,12 +26,16 @@ function Private() {
   if (!me.data)
     return (
       <main className="auth-screen">
-        <section className="card">
-          <Loading query={me} />
-          <button className="btn" onClick={() => void logout()}>
-            Выйти
-          </button>
-        </section>
+        {me.error ? (
+          <section className="card">
+            <Loading query={me} />
+            <button className="btn" onClick={() => void logout()}>
+              Выйти
+            </button>
+          </section>
+        ) : (
+          <Spinner />
+        )}
       </main>
     )
   if (!me.data.ar_avatar) return <AvatarPage initial />
@@ -43,7 +47,7 @@ function Private() {
             <Route
               path="admin/*"
               element={
-                <Suspense fallback={<p role="status">Загрузка панели…</p>}>
+                <Suspense fallback={<Spinner />}>
                   <Console key={me.data.role} />
                 </Suspense>
               }

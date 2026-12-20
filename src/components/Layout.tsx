@@ -23,6 +23,9 @@ const links = [
   ["/activity", "История", IconTasks],
   ["/profile", "Профиль", IconUser],
 ] as const
+export function Spinner() {
+  return <span className="loading-spinner" role="status" aria-label="Загрузка" />
+}
 export function Loading({
   query,
 }: {
@@ -37,7 +40,7 @@ export function Loading({
         </button>
       </p>
     )
-  return query.isPending ? <p role="status">Загрузка…</p> : null
+  return query.isPending ? <Spinner /> : null
 }
 export function LogoutButton() {
   const [pending, setPending] = useState(false)

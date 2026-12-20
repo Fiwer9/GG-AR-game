@@ -78,7 +78,10 @@ export function ScanPage() {
         void cache.invalidateQueries()
         throw Error("Отсканирована другая точка. Её задание доступно на главной.")
       }
-      if (!res.assignment) throw Error("Для этой точки сейчас нет задания.")
+      if (!res.assignment) {
+        void cache.invalidateQueries({ queryKey: ["/game-points"] })
+        throw Error("Сейчас для вас нет задания на этой точке. Попробуйте другую точку или вернитесь позже.")
+      }
       return res
     },
     onSuccess: (r) => {

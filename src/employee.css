@@ -1021,3 +1021,31 @@
   padding: 0;
   color: var(--ink);
 }
+
+.loading-spinner {
+  display: block;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  margin: 16px auto;
+  border: 3px solid #ef312426;
+  border-top-color: var(--red);
+  border-radius: 50%;
+  animation: loading-rotate 0.75s linear infinite;
+}
+.auth-screen > .loading-spinner {
+  width: 44px;
+  height: 44px;
+  border-width: 4px;
+  margin: 0;
+}
+@keyframes loading-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner {
+    animation: none;
+  }
+}
