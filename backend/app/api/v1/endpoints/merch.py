@@ -79,15 +79,13 @@ def achievements(user: CurrentUser, db: DbSession) -> list[CatalogCard]:
 
 @router.get("/admin/achievements")
 def admin_catalog(admin: AdminUser, db: DbSession) -> list[CatalogCard]:
-    return [merch_service.card(db, item) for item in catalog(db, admin.office_id, True)]
+    return [merch_service.card(db, item) for item in catalog(db, None, True)]
 
 
 @router.post("/admin/achievements", status_code=201)
 def create_achievement(data: CatalogCreate, admin: AdminUser, db: DbSession) -> CatalogCard:
     from app.models import Office
-    if admin.office_id and data.office_id not in (None, admin.office_id):
-        raise AppError(403, "OUTSIDE_OFFICE", "Товар относится к другому офису")
-    office_id = admin.office_id or data.office_id
+    office_id = data.office_id
     if office_id is not None and not db.get(Office, office_id):
         raise AppError(404, "OFFICE_NOT_FOUND", "Офис не найден")
     item = ShopItem(category="Мерч", office_id=office_id, name=data.name, description=data.description,
@@ -103,7 +101,7 @@ def create_achievement(data: CatalogCreate, admin: AdminUser, db: DbSession) -> 
 @router.patch("/admin/achievements/{item_id}")
 def update_achievement(item_id: int, data: CatalogUpdate, admin: AdminUser, db: DbSession) -> CatalogCard:
     item = db.scalar(select(ShopItem).where(ShopItem.id == item_id).with_for_update())
-    if not item or not item.merch or (admin.office_id and item.office_id != admin.office_id):
+    if not item or not item.merch:
         raise AppError(404, "ITEM_NOT_FOUND", "Товар не найден")
     fields = data.model_dump(exclude_unset=True, exclude={"revision"})
     if "stock" in fields and data.revision != item.merch["revision"]:
@@ -130,8 +128,6 @@ def deliveries(date_from: date, date_to: date, admin: AdminUser, db: DbSession,
     query = select(ShopPurchase, ShopItem).join(ShopItem).where(
         ShopPurchase.delivery_status.is_not(None), ShopPurchase.purchased_at >= start,
         ShopPurchase.purchased_at < end)
-    if admin.office_id:
-        query = query.where(ShopItem.office_id == admin.office_id)
     if delivery_status:
         query = query.where(ShopPurchase.delivery_status == delivery_status)
     return [delivery_view(p, i) for p, i in db.execute(query.order_by(ShopPurchase.id.desc()))]
@@ -141,7 +137,7 @@ def deliveries(date_from: date, date_to: date, admin: AdminUser, db: DbSession,
 def change_delivery(delivery_id: int, data: DeliveryUpdate, admin: AdminUser, db: DbSession) -> Delivery:
     row = db.get(ShopPurchase, delivery_id)
     item = db.get(ShopItem, row.shop_item_id) if row else None
-    if not row or not row.delivery_status or (admin.office_id and item.office_id != admin.office_id):
+    if not row or not row.delivery_status:
         raise AppError(404, "DELIVERY_NOT_FOUND", "Выдача не найдена")
     lock_user(db, row.user_id)
     db.refresh(row, with_for_update=True)

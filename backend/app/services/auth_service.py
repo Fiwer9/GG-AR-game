@@ -10,7 +10,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.models import User, Wallet
+from app.models import Office, User, Wallet
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
 from app.services import settings_service
 
@@ -26,7 +26,7 @@ def _token_for(user: User) -> TokenResponse:
 def register(db: Session, data: RegisterRequest) -> TokenResponse:
     if not settings_service.get(db).self_registration_enabled:
         raise AppError(403, "REGISTRATION_DISABLED",
-                       "Самостоятельная регистрация отключена: учётную запись создаёт администратор")
+                       "Самостоятельная регистрация отключена. Обратитесь к администратору")
     email = data.email.lower()
     domain = email.rsplit("@", 1)[-1]
     if settings.allowed_domains and domain not in settings.allowed_domains:
@@ -39,7 +39,9 @@ def register(db: Session, data: RegisterRequest) -> TokenResponse:
     if db.execute(select(User.id).where(func.lower(User.email) == email)).first():
         raise AppError(409, "EMAIL_ALREADY_REGISTERED", "Пользователь с таким email уже зарегистрирован")
 
+    offices = list(db.scalars(select(Office.id).limit(2)))
     user = User(
+        office_id=offices[0] if len(offices) == 1 else None,
         email=email,
         password_hash=hash_password(data.password),
         first_name=data.first_name.strip(),

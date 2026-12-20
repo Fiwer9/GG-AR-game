@@ -11,7 +11,6 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/ar_game_test"
 )
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-for-pytest-0123456789")
-os.environ["GLOBAL_ADMIN_ENABLED"] = "true"
 os.environ["LEADERBOARD_ENABLED"] = "false"
 os.environ["GAME_REQUIRES_VISIT"] = "false"
 os.environ["JOBS_ENABLED"] = "false"

@@ -10,8 +10,7 @@ from tests.conftest import login, make_user
 API = "/api/v1"
 
 
-def test_office_admin_sections(client, db, monkeypatch):
-    monkeypatch.setattr(settings, "global_admin_enabled", False)
+def test_office_admin_sections(client, db):
     office = factories.office(db)
     admin = make_user(db, "office@example.com", "admin")
     admin.office_id = office.id
@@ -29,20 +28,20 @@ def test_office_admin_sections(client, db, monkeypatch):
         assert res.status_code == 200, (path, res.text)
     dept = client.post(API + "/admin/departments", headers=headers, json={"name": "Тест"}).json()
     payload = {"first_name": "Анна", "last_name": "Иванова", "email": "office-member@example.com",
-               "password": "password123", "department_id": dept["id"]}
+               "password": "password123", "department_id": dept["id"], "office_id": office.id}
     employee = client.post(API + "/admin/users", headers=headers, json=payload)
     assert employee.status_code == 201, employee.text
     assert employee.json()["office"]["id"] == office.id
     employee_url = API + "/admin/users/" + str(employee.json()["id"])
     assert client.patch(employee_url, headers=headers, json={"role": "manager"}).status_code == 200
-    assert client.patch(employee_url, headers=headers, json={"role": "admin"}).status_code == 403
-    assert client.patch(API + f"/admin/users/{admin.id}", headers=headers, json={"role": "employee"}).status_code == 403
+    assert client.patch(employee_url, headers=headers, json={"role": "admin"}).status_code == 200
+    assert client.patch(API + f"/admin/users/{admin.id}", headers=headers, json={"role": "employee"}).status_code == 409
     assert client.patch(API + f'/admin/departments/{dept["id"]}', headers=headers, json={
         "manager_id": employee.json()["id"], "description": "Новый отдел"}).status_code == 200
     assert client.patch(API + "/admin/settings", headers=headers, json={
         "daily_game_coin_limit": 75, "reason": "Пилот"}).status_code == 200
     assert client.patch(API + "/admin/settings", headers=headers, json={
-        "self_registration_enabled": False, "reason": "Пилот"}).status_code == 403
+        "self_registration_enabled": False, "reason": "Пилот"}).status_code == 200
 
 
 def test_leaderboard_uses_profile_calendar_and_competition_rank(client, db, monkeypatch):

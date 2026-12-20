@@ -124,11 +124,33 @@ def create_user(db: Session, admin: User, data: dict[str, Any]) -> User:
     return user
 
 
+def _lock_account_change(db: Session, admin: User, user_id: int) -> User:
+    db.execute(select(func.pg_advisory_xact_lock(718202621)))
+    actor = db.get(User, admin.id, populate_existing=True)
+    if not actor or not actor.is_active or actor.role != "admin":
+        raise AppError(403, "FORBIDDEN", "Недостаточно прав")
+    user = db.get(User, user_id, with_for_update=True, populate_existing=True)
+    if not user:
+        raise AppError(404, "USER_NOT_FOUND", "Пользователь не найден")
+    return user
+
+
+def _protect_last_admin(db: Session, user: User) -> None:
+    if user.role == "admin" and user.is_active and not db.scalar(select(User.id).where(
+            User.role == "admin", User.is_active, User.id != user.id).limit(1)):
+        raise AppError(409, "LAST_ADMIN", "Нельзя удалить или отключить последнего администратора")
+
+
 def update_user(db: Session, admin: User, user_id: int, data: dict[str, Any]) -> User:
-    user = get_user(db, user_id)
+    user = _lock_account_change(db, admin, user_id)
     _check_refs(db, data)
     if user.id == admin.id and (data.get("role", "admin") != "admin" or data.get("is_active") is False):
         raise AppError(409, "CANNOT_DEMOTE_SELF", "Нельзя снять с себя роль администратора или деактивировать себя")
+    for field in ("role", "is_active", "email", "first_name", "last_name"):
+        if field in data and data[field] is None:
+            raise AppError(422, "INVALID_USER", f"Поле {field} обязательно")
+    if data.get("role", user.role) != "admin" or data.get("is_active") is False:
+        _protect_last_admin(db, user)
     changes: dict[str, Any] = {}
     for field in ("first_name", "last_name", "patronymic", "role", "office_id", "is_active", "email"):
         if field in data and getattr(user, field) != data[field]:
@@ -155,7 +177,7 @@ def update_user(db: Session, admin: User, user_id: int, data: dict[str, Any]) ->
 
 
 def reset_password(db: Session, admin: User, user_id: int, password: str) -> None:
-    user = get_user(db, user_id)
+    user = _lock_account_change(db, admin, user_id)
     from app.services.accounts import set_password
     set_password(user, password)
     audit_service.log(db, admin.id, "user_password_reset", "user", user.id)

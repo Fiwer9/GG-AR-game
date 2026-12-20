@@ -9,7 +9,7 @@
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import game_config as gc
@@ -135,12 +135,19 @@ def get(db: Session) -> RuntimeSettings:
     return RuntimeSettings.model_validate(merged)
 
 
+def lock_settings(db: Session) -> None:
+    db.execute(select(func.pg_advisory_xact_lock(718202622)))
+
+
 def update(db: Session, admin_id: int, patch: dict[str, Any], reason: str | None) -> RuntimeSettings:
+    lock_settings(db)
     current = get(db).model_dump()
     try:
         new = RuntimeSettings.model_validate(_deep_merge(current, patch))
     except ValueError as exc:
         raise AppError(400, "INVALID_SETTINGS", "Некорректные настройки", {"errors": str(exc)})
+    updated = new.model_dump()
+    details = {key: {"from": current[key], "to": updated[key]} for key in patch if current[key] != updated[key]}
     actor = db.get(User, admin_id)
     offices = list(db.scalars(select(Office.id).limit(2)))
     office_id = actor.office_id if actor and actor.office_id else (offices[0] if len(offices) == 1 else None)
@@ -148,7 +155,7 @@ def update(db: Session, admin_id: int, patch: dict[str, Any], reason: str | None
         user_id=admin_id,
         event_type=EVENT_TYPE,
         event_metadata={"settings": new.model_dump(), "changes": patch, "reason": reason,
-                        "office_id": office_id, "request_id": request_context.get(),
+                        "details": details, "office_id": office_id, "request_id": request_context.get(),
                         "target_type": "settings", "target_id": office_id},
     ))
     db.commit()

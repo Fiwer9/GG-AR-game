@@ -58,9 +58,7 @@ def can_view_user(db: Session, viewer: User, target_id: int) -> bool:
     if viewer.id == target_id:
         return True
     if viewer.role == "admin":
-        from app.core.config import settings
-        target = db.get(User, target_id)
-        return bool(target and (viewer.office_id == target.office_id if viewer.office_id else settings.global_admin_enabled))
+        return True
     if viewer.role == "manager":
         return target_id in subordinate_user_ids(db, viewer.id)
     return False

@@ -56,7 +56,7 @@ def test_merch_race_and_cancel(client, auth, admin, db):
     assert client.get(catalog, headers=admin).json()[0]["stock"] == 1
 
 
-def test_office_access_inventory_and_metrics(client, auth, db, monkeypatch):
+def test_unified_admin_inventory_and_metrics(client, auth, db, monkeypatch):
     office_a, office_b = f.office(db, "A"), f.office(db, "B")
     staff = db.get(User, me_id(client, auth))
     staff.office_id = office_a.id
@@ -64,10 +64,10 @@ def test_office_access_inventory_and_metrics(client, auth, db, monkeypatch):
     boss.office_id = office_b.id
     db.commit()
     headers = login(client, boss.email)
-    assert client.get(f"/api/v1/admin/users/{staff.id}/inventory", headers=headers).status_code == 404
+    assert client.get(f"/api/v1/admin/users/{staff.id}/inventory", headers=headers).status_code == 200
     assert client.post(f"/api/v1/admin/users/{staff.id}/coin-adjustments", headers=headers,
-                       json={"amount": 10, "reason": "Тест"}).status_code == 404
-    assert client.get("/api/v1/admin/users", headers=headers).json()["total"] == 1
+                       json={"amount": 10, "reason": "Тест"}).status_code == 201
+    assert client.get("/api/v1/admin/users", headers=headers).json()["total"] == 2
     days = client.get("/api/v1/admin/reports/metrics", headers=headers,
                       params={"date_from": "2026-01-02", "date_to": "2026-01-03", "office_id": office_a.id}).json()
     assert len(days) == 2 and days[0]["attendance_percent"] is None

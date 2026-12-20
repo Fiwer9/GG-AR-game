@@ -68,9 +68,9 @@ def daily(db, date_from, date_to, *, ids=None, user_id=None, office_id=None, dep
             row.visits_count += stat["office_visits"]
             row.office_time_seconds += stat["office_time_seconds"]
             row.missed_weeks += stat["missed_weeks"]
-            row.penalty_coins += db.scalar(select(func.coalesce(func.sum(-CoinTransaction.amount), 0))
+            row.penalty_coins += int(db.scalar(select(func.coalesce(func.sum(-CoinTransaction.amount), 0))
                 .join(Wallet).where(Wallet.user_id == user.id, CoinTransaction.source_type == "absence_penalty",
-                                    CoinTransaction.created_at >= start, CoinTransaction.created_at < end))
+                                    CoinTransaction.created_at >= start, CoinTransaction.created_at < end)))
             row.coins_won += stat["fortune_wheel_coins_won"]
             row.physical_prizes += len(stat["fortune_wheel_physical_prizes"])
         row.attendance_percent = round(attended * 100 / eligible, 2) if eligible else None
@@ -81,13 +81,11 @@ def daily(db, date_from, date_to, *, ids=None, user_id=None, office_id=None, dep
 def admin_metrics(date_from: date, date_to: date, admin: AdminUser, db: DbSession,
                   user_id: int | None = None, office_id: int | None = None,
                   department_id: int | None = None) -> list[DayMetrics]:
-    ids = [] if admin.office_id and office_id not in (None, admin.office_id) else None
-    return list(daily(db, date_from, date_to, ids=ids, user_id=user_id,
-                      office_id=admin.office_id or office_id, department_id=department_id))
+    return list(daily(db, date_from, date_to, user_id=user_id,
+                      office_id=office_id, department_id=department_id))
 
 
 @router.get("/manager/reports/metrics")
 def manager_metrics(date_from: date, date_to: date, viewer: ManagerUser, db: DbSession,
                     user_id: int | None = None) -> list[DayMetrics]:
-    return list(daily(db, date_from, date_to, ids=_scope(db, viewer), user_id=user_id,
-                      office_id=viewer.office_id if viewer.role == "admin" else None))
+    return list(daily(db, date_from, date_to, ids=_scope(db, viewer), user_id=user_id))

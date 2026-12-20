@@ -28,10 +28,7 @@ router = APIRouter(prefix="/manager", tags=["Manager"])
 def _scope(db, viewer: User) -> set[int] | None:
     if viewer.role != "admin":
         return hierarchy_service.subordinate_user_ids(db, viewer.id)
-    if viewer.office_id is None:
-        return None
-    from sqlalchemy import select
-    return set(db.scalars(select(User.id).where(User.office_id == viewer.office_id)))
+    return None
 
 
 def _ensure_can_view(db, viewer: User, user_id: int) -> User:

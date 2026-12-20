@@ -4,7 +4,6 @@ from fastapi import APIRouter, Query, Response, status
 
 from app.api.v1.endpoints.admin.common import qr_response
 from app.core.dependencies import AdminUser, DbSession
-from app.core.errors import AppError
 from app.schemas.admin import (
     AdminTaskView,
     GamePointCreate,
@@ -22,15 +21,11 @@ router = APIRouter(tags=["Admin: game points & tasks"])
 @router.get("/game-points")
 def list_points(admin: AdminUser, db: DbSession, office_id: int | None = None,
                 zone_name: str | None = None, is_active: bool | None = None) -> list[dict]:
-    if admin.office_id and office_id not in (None, admin.office_id):
-        return []
-    return svc.list_points(db, admin.office_id or office_id, zone_name, is_active)
+    return svc.list_points(db, office_id, zone_name, is_active)
 
 
 @router.post("/game-points", status_code=status.HTTP_201_CREATED)
 def create_point(data: GamePointCreate, admin: AdminUser, db: DbSession) -> dict:
-    if admin.office_id and data.office_id not in (None, admin.office_id):
-        raise AppError(404, "OFFICE_NOT_FOUND", "Офис не найден")
     return svc.point_view(db, svc.create_point(db, admin, data.model_dump()))
 
 
@@ -41,8 +36,6 @@ def get_point(point_id: int, admin: AdminUser, db: DbSession) -> dict:
 
 @router.patch("/game-points/{point_id}")
 def update_point(point_id: int, data: GamePointUpdate, admin: AdminUser, db: DbSession) -> dict:
-    if admin.office_id and data.office_id not in (None, admin.office_id):
-        raise AppError(404, "OFFICE_NOT_FOUND", "Офис не найден")
     return svc.point_view(db, svc.update_point(db, admin, point_id, data.model_dump(exclude_unset=True)))
 
 
@@ -84,8 +77,6 @@ def delete_task(task_id: int, admin: AdminUser, db: DbSession) -> None:
 @router.post("/tasks/{task_id}/game-points")
 def link_task(task_id: int, data: TaskLinkRequest, admin: AdminUser, db: DbSession) -> dict:
     """Привязать задание к точкам: списком, ко всем точкам офиса и/или зоны."""
-    if admin.office_id and data.office_id not in (None, admin.office_id):
-        raise AppError(404, "OFFICE_NOT_FOUND", "Офис не найден")
     svc.link_task(db, admin, task_id, data.model_dump())
     return svc.task_view(db, svc.get_task(db, task_id))
 

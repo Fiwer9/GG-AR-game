@@ -1,6 +1,5 @@
 from fastapi import APIRouter
 from app.core.errors import AppError
-from app.models import ActivityEvent, User
 
 from app.api.v1.endpoints.admin.common import SPIN_COLUMNS, DateFrom, DateTo, Fmt, csv_response
 from app.core.dependencies import AdminUser, DbSession
@@ -16,7 +15,7 @@ def list_spins(admin: AdminUser, db: DbSession, date_from: DateFrom, date_to: Da
                delivery_status: str | None = None, format: Fmt = "json"):
     """Результаты вращений; prize_type=physical&delivery_status=pending — призы к выдаче."""
     rows = report_service.wheel_spins(db, date_from, date_to, user_id=user_id, prize_type=prize_type,
-                                      delivery_status=delivery_status, office_id=admin.office_id)
+                                      delivery_status=delivery_status)
     if format == "csv":
         return csv_response(rows, SPIN_COLUMNS, f"wheel_spins_{date_from}_{date_to}.csv")
     return rows
@@ -25,13 +24,8 @@ def list_spins(admin: AdminUser, db: DbSession, date_from: DateFrom, date_to: Da
 @router.patch("/spins/{spin_id}")
 def update_delivery(spin_id: int, data: DeliveryStatusUpdate, admin: AdminUser, db: DbSession) -> dict:
     """Отметить выдачу (или отмену) реального приза."""
-    if admin.office_id:
-        spin = db.get(ActivityEvent, spin_id)
-        owner = db.get(User, spin.user_id, with_for_update=True) if spin else None
-        if not owner or owner.office_id != admin.office_id:
-            raise AppError(404, "SPIN_NOT_FOUND", "Вращение не найдено")
-        if not (data.reason or "").strip():
-            raise AppError(422, "REASON_REQUIRED", "Укажите причину изменения статуса")
+    if not (data.reason or "").strip():
+        raise AppError(422, "REASON_REQUIRED", "Укажите причину изменения статуса")
     event, previous = fortune_wheel_service.set_delivery_status(db, spin_id, data.delivery_status)
     audit_service.log(db, admin.id, "wheel_prize_delivery", "fortune_wheel_spin", spin_id,
                       {"from": previous, "to": data.delivery_status, "user_id": event.user_id}, data.reason)
@@ -43,4 +37,4 @@ def update_delivery(spin_id: int, data: DeliveryStatusUpdate, admin: AdminUser, 
 @router.get("/prizes")
 def prize_stock(admin: AdminUser, db: DbSession) -> list[dict]:
     """Призы колеса: вес, лимит количества, выдано, остаток."""
-    return report_service.wheel_prize_stock(db, office_id=admin.office_id)
+    return report_service.wheel_prize_stock(db)
