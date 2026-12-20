@@ -76,7 +76,8 @@ def employee(user_id: int, viewer: ManagerUser, db: DbSession):
 
 @router.get("/admin/users/{user_id}/attendance")
 def admin_report(user_id: int, admin: AdminUser, db: DbSession):
-    return report(db, user_id)
+    from app.services.admin.users_service import get_user
+    return report(db, get_user(db, user_id).id)
 
 
 class Keys(BaseModel):

@@ -6,7 +6,8 @@ from app.infrastructure.database.base import Base
 
 class ShopItem(Base):
     __tablename__ = "shop_items"
-    __table_args__ = (CheckConstraint("price >= 0", name="ck_shop_items_price"),)
+    __table_args__ = (CheckConstraint("price >= 0", name="ck_shop_items_price"),
+                      CheckConstraint("deleted_at IS NULL OR NOT is_active", name="ck_shop_items_deleted_inactive"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -18,3 +19,4 @@ class ShopItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     office_id: Mapped[int | None] = mapped_column(ForeignKey("offices.id"))
     merch: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

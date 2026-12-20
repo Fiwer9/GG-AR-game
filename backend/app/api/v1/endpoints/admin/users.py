@@ -58,6 +58,12 @@ def update_user(user_id: int, data: AdminUserUpdate, admin: AdminUser, db: DbSes
     return users_service.user_view(db, user)
 
 
+@router.delete("/{user_id}", status_code=204)
+def delete_user(user_id: int, admin: AdminUser, db: DbSession) -> None:
+    """Отозвать доступ к аккаунту, сохранив историю."""
+    users_service.delete_user(db, admin, user_id)
+
+
 @router.post("/{user_id}/password", status_code=status.HTTP_204_NO_CONTENT)
 def reset_password(user_id: int, data: PasswordReset, admin: AdminUser, db: DbSession) -> None:
     users_service.reset_password(db, admin, user_id, data.password)

@@ -16,6 +16,7 @@ from app.models import (
     QuestionOption,
     Task,
     TaskAssignment,
+    TaskCompletion,
     User,
 )
 from app.services import audit_service, qr_service
@@ -44,7 +45,7 @@ def point_view(db: Session, p: GamePoint) -> dict[str, Any]:
 
 
 def list_points(db: Session, office_id: int | None, zone_name: str | None, is_active: bool | None) -> list[dict]:
-    conds = []
+    conds = [GamePoint.deleted_at.is_(None)]
     if office_id:
         conds.append(GamePoint.office_id == office_id)
     if zone_name:
@@ -55,9 +56,9 @@ def list_points(db: Session, office_id: int | None, zone_name: str | None, is_ac
     return [point_view(db, p) for p in points]
 
 
-def get_point(db: Session, point_id: int) -> GamePoint:
-    p = db.get(GamePoint, point_id)
-    if p is None:
+def get_point(db: Session, point_id: int, *, lock: bool = False) -> GamePoint:
+    p = db.get(GamePoint, point_id, with_for_update=lock, populate_existing=lock)
+    if p is None or p.deleted_at is not None:
         raise AppError(404, "GAME_POINT_NOT_FOUND", "Игровая точка не найдена")
     return p
 
@@ -77,7 +78,7 @@ def create_point(db: Session, admin: User, data: dict[str, Any]) -> GamePoint:
 
 
 def update_point(db: Session, admin: User, point_id: int, data: dict[str, Any]) -> GamePoint:
-    p = get_point(db, point_id)
+    p = get_point(db, point_id, lock=True)
     if "office_id" in data and db.get(Office, data["office_id"]) is None:
         raise AppError(404, "OFFICE_NOT_FOUND", "Офис не найден")
     for f in ("name", "office_id", "zone_name", "floor", "is_active"):
@@ -92,6 +93,31 @@ def update_point(db: Session, admin: User, point_id: int, data: dict[str, Any]) 
 
 
 # ------------------------------------------------------------------ tasks
+
+def delete_point(db: Session, admin: User, point_id: int) -> None:
+    point = get_point(db, point_id, lock=True)
+    title = db.scalar(select(Task.title).join(PointTaskPool).where(
+        PointTaskPool.game_point_id == point_id, PointTaskPool.is_active,
+        Task.task_type == "route", Task.deleted_at.is_(None)).order_by(Task.id).limit(1))
+    if title is None:
+        snapshots = db.scalars(select(TaskCompletion.answers).join(TaskAssignment).where(
+            TaskAssignment.status.in_(("assigned", "in_progress")),
+            (TaskAssignment.expires_at.is_(None) | (TaskAssignment.expires_at > utcnow())),
+            TaskCompletion.answers["route"]["point_ids"].contains([point_id])))
+        for snapshot in snapshots:
+            route = snapshot["route"]
+            if point_id not in route["completed_point_ids"]:
+                title = snapshot["snapshot"]["task"]["title"]
+                break
+    if title is not None:
+        raise AppError(409, "POINT_USED_IN_ROUTE",
+                       f"Точка нужна маршруту «{title}». Замените её в маршруте и дождитесь завершения начатых прохождений.",
+                       {"route_title": title})
+    point.is_active = False
+    point.deleted_at = utcnow()
+    audit_service.log(db, admin.id, "game_point_deleted", "game_point", point.id, {"name": point.name})
+    db.commit()
+
 
 def _questions_view(db: Session, task_id: int) -> list[dict[str, Any]]:
     qs = db.execute(select(Question).where(Question.task_id == task_id)
@@ -115,7 +141,7 @@ def task_view(db: Session, t: Task) -> dict[str, Any]:
     points = db.execute(
         select(GamePoint.id, GamePoint.name, GamePoint.office_id, GamePoint.zone_name, PointTaskPool.is_active)
         .join(PointTaskPool, PointTaskPool.game_point_id == GamePoint.id)
-        .where(PointTaskPool.task_id == t.id)
+        .where(PointTaskPool.task_id == t.id, GamePoint.deleted_at.is_(None))
         .order_by(PointTaskPool.id)
     ).all()
     return {
@@ -312,7 +338,8 @@ def link_task(db: Session, admin: User, task_id: int, data: dict[str, Any]) -> l
         conds.append(GamePoint.zone_name == data["zone_name"])
     if not conds:
         raise AppError(400, "EMPTY_SELECTION", "Укажите game_point_ids, office_id и/или zone_name")
-    point_ids = list(db.execute(select(GamePoint.id).where(*conds)).scalars())
+    point_ids = list(db.execute(select(GamePoint.id).where(*conds, GamePoint.deleted_at.is_(None))
+                               .order_by(GamePoint.id).with_for_update(read=True)).scalars())
     if not point_ids:
         raise AppError(404, "GAME_POINT_NOT_FOUND", "Подходящие игровые точки не найдены")
     existing = {r.game_point_id: r for r in db.execute(
@@ -348,7 +375,8 @@ def set_route_points(db: Session, admin: User, task_id: int, point_ids: list[int
         raise AppError(400, "INVALID_ROUTE", "Укажите три точки")
     if len(point_ids) < 2 or len(set(point_ids)) != len(point_ids):
         raise AppError(400, "INVALID_ROUTE", "Маршрут — не менее двух разных точек")
-    found = set(db.execute(select(GamePoint.id).where(GamePoint.id.in_(point_ids))).scalars())
+    found = set(db.execute(select(GamePoint.id).where(GamePoint.id.in_(point_ids), GamePoint.deleted_at.is_(None))
+                                .order_by(GamePoint.id).with_for_update(read=True)).scalars())
     if found != set(point_ids):
         raise AppError(404, "GAME_POINT_NOT_FOUND", "Точки не найдены", {"missing": sorted(set(point_ids) - found)})
     if t.is_active:

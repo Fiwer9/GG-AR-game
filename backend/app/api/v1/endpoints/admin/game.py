@@ -39,6 +39,12 @@ def update_point(point_id: int, data: GamePointUpdate, admin: AdminUser, db: DbS
     return svc.point_view(db, svc.update_point(db, admin, point_id, data.model_dump(exclude_unset=True)))
 
 
+@router.delete("/game-points/{point_id}", status_code=204)
+def delete_point(point_id: int, admin: AdminUser, db: DbSession) -> None:
+    """Скрыть точку и отозвать её QR с сохранением истории."""
+    svc.delete_point(db, admin, point_id)
+
+
 @router.get("/game-points/{point_id}/qr", response_class=Response)
 def point_qr_image(point_id: int, admin: AdminUser, db: DbSession,
                    format: Annotated[Literal["svg", "png"], Query()] = "svg") -> Response:

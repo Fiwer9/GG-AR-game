@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core import game_config as gc
 from app.core.config import settings as env
 from app.core.errors import AppError
-from app.models import ActivityEvent, Office, User
+from app.models import ActivityEvent, Office, ShopItem, User
 from app.services.audit_service import request_context
 
 EVENT_TYPE = "admin.settings_updated"
@@ -146,6 +146,13 @@ def update(db: Session, admin_id: int, patch: dict[str, Any], reason: str | None
         new = RuntimeSettings.model_validate(_deep_merge(current, patch))
     except ValueError as exc:
         raise AppError(400, "INVALID_SETTINGS", "Некорректные настройки", {"errors": str(exc)})
+    if "fortune_wheel" in patch:
+        prize_items = {prize.shop_item_id for prize in new.fortune_wheel.prizes
+                       if prize.is_active and prize.shop_item_id}
+        deleted_item = db.scalar(select(ShopItem.id).where(
+            ShopItem.id.in_(prize_items), ShopItem.deleted_at.is_not(None)).limit(1))
+        if deleted_item is not None:
+            raise AppError(409, "PRIZE_ITEM_DELETED", "Замените удалённый товар в настройках приза")
     updated = new.model_dump()
     details = {key: {"from": current[key], "to": updated[key]} for key in patch if current[key] != updated[key]}
     actor = db.get(User, admin_id)

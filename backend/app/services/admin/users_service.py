@@ -38,7 +38,7 @@ def list_users(
     department_id: int | None = None, office_id: int | None = None, is_active: bool | None = None,
     only_ids: set[int] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    conds = []
+    conds = [User.deleted_at.is_(None)]
     if q:
         # C-locale PostgreSQL does not case-fold Cyrillic.
         letters = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
@@ -65,7 +65,7 @@ def list_users(
 
 def get_user(db: Session, user_id: int) -> User:
     user = db.get(User, user_id)
-    if user is None:
+    if user is None or user.deleted_at is not None:
         raise AppError(404, "USER_NOT_FOUND", "Пользователь не найден")
     return user
 
@@ -130,7 +130,7 @@ def _lock_account_change(db: Session, admin: User, user_id: int) -> User:
     if not actor or not actor.is_active or actor.role != "admin":
         raise AppError(403, "FORBIDDEN", "Недостаточно прав")
     user = db.get(User, user_id, with_for_update=True, populate_existing=True)
-    if not user:
+    if not user or user.deleted_at is not None:
         raise AppError(404, "USER_NOT_FOUND", "Пользователь не найден")
     return user
 
@@ -139,6 +139,21 @@ def _protect_last_admin(db: Session, user: User) -> None:
     if user.role == "admin" and user.is_active and not db.scalar(select(User.id).where(
             User.role == "admin", User.is_active, User.id != user.id).limit(1)):
         raise AppError(409, "LAST_ADMIN", "Нельзя удалить или отключить последнего администратора")
+
+
+def delete_user(db: Session, admin: User, user_id: int) -> None:
+    user = _lock_account_change(db, admin, user_id)
+    if user.id == admin.id:
+        raise AppError(409, "CANNOT_DELETE_SELF", "Нельзя удалить свой аккаунт")
+    _protect_last_admin(db, user)
+    if hierarchy_service.managed_department_ids(db, user.id):
+        raise AppError(409, "USER_IS_DEPARTMENT_MANAGER", "Сначала назначьте другого руководителя подразделения")
+    user.deleted_at = utcnow()
+    user.is_active = False
+    user.reset_hash = user.reset_until = None
+    user.token_version += 1
+    audit_service.log(db, admin.id, "user_deleted", "user", user.id)
+    db.commit()
 
 
 def update_user(db: Session, admin: User, user_id: int, data: dict[str, Any]) -> User:

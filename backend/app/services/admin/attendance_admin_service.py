@@ -59,7 +59,7 @@ def correct_visit(db: Session, admin: User, visit_id: int, data: dict[str, Any])
 def create_visit(db: Session, admin: User, data: dict[str, Any]) -> OfficeVisit:
     user = db.get(User, data["user_id"])
     office = db.get(Office, data["office_id"])
-    if user is None:
+    if user is None or user.deleted_at is not None:
         raise AppError(404, "USER_NOT_FOUND", "Пользователь не найден")
     if office is None:
         raise AppError(404, "OFFICE_NOT_FOUND", "Офис не найден")
@@ -100,7 +100,8 @@ def list_workdays(db: Session, user_id: int, date_from: date | None, date_to: da
 
 
 def upsert_workdays(db: Session, admin: User, user_id: int, items: list[dict[str, Any]], reason: str | None) -> list[dict]:
-    if db.get(User, user_id) is None:
+    user = db.get(User, user_id)
+    if user is None or user.deleted_at is not None:
         raise AppError(404, "USER_NOT_FOUND", "Пользователь не найден")
     user = lock_user(db, user_id)
     result = []

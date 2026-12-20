@@ -1,5 +1,4 @@
 from sqlalchemy import JSON, LargeBinary
-from sqlalchemy import JSON
 from datetime import datetime
 from sqlalchemy import String, Boolean, DateTime, ForeignKey, func, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -9,6 +8,7 @@ from app.infrastructure.database.base import Base
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
+        CheckConstraint("deleted_at IS NULL OR NOT is_active", name="ck_users_deleted_inactive"),
         CheckConstraint("role IN ('employee', 'manager', 'admin')", name="ck_users_role"),
     )
 
@@ -35,3 +35,4 @@ class User(Base):
     goal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     photo_key: Mapped[str | None] = mapped_column(String(64), unique=True)
     photo_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

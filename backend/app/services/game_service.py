@@ -65,7 +65,8 @@ GAME_TYPES = ("question", "blitz", "route", "other")
 # ---------------------------------------------------------------- helpers
 
 def _get_point_by_qr(db: Session, qr_code: str) -> GamePoint:
-    point = db.execute(select(GamePoint).where(GamePoint.qr_code == qr_code.strip())).scalar_one_or_none()
+    point = db.execute(select(GamePoint).where(GamePoint.qr_code == qr_code.strip(), GamePoint.deleted_at.is_(None))
+                       .with_for_update(read=True)).scalar_one_or_none()
     if point is None:
         raise AppError(400, INVALID_QR_CODE, "Игровой QR-код неизвестен")
     office = db.get(Office, point.office_id)

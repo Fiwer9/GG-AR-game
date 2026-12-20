@@ -16,7 +16,7 @@ def department_view(db: Session, d: Department, office_id: int | None = None) ->
     manager = db.get(User, d.manager_id) if d.manager_id else None
     if manager and office_id and manager.office_id != office_id:
         manager = None
-    members = select(func.count(User.id)).where(User.department_id == d.id)
+    members = select(func.count(User.id)).where(User.department_id == d.id, User.deleted_at.is_(None))
     if office_id:
         members = members.where(User.office_id == office_id)
     employees = db.scalar(members)
@@ -51,7 +51,7 @@ def _set_manager(db: Session, dept: Department, manager_id: int | None) -> None:
     if manager_id is None:
         dept.manager_id = None
         return
-    manager = db.get(User, manager_id)
+    manager = db.get(User, manager_id, with_for_update=True, populate_existing=True)
     if manager is None or not manager.is_active:
         raise AppError(404, "USER_NOT_FOUND", "Пользователь не найден или неактивен")
     other = db.execute(select(Department).where(Department.manager_id == manager_id,

@@ -4,10 +4,11 @@ from pydantic import BaseModel, Field
 from app.api.v1.endpoints.shop import inventory_view
 from app.core.dependencies import AdminUser, DbSession
 from app.core.errors import AppError
-from app.models import ShopItem, User, UserInventory
+from app.models import ShopItem, UserInventory
 from app.schemas.shop import InventoryItemResponse
 from app.services import audit_service, shop_service
 from app.services.locks import lock_user
+from app.services.admin.users_service import get_user
 
 router = APIRouter(prefix="/admin/users/{user_id}/inventory", tags=["Admin: inventory"])
 
@@ -22,15 +23,13 @@ class Grant(Reason):
 
 @router.get("")
 def inventory(user_id: int, admin: AdminUser, db: DbSession) -> list[InventoryItemResponse]:
-    if not db.get(User, user_id):
-        raise AppError(404, "USER_NOT_FOUND", "Сотрудник не найден")
+    get_user(db, user_id)
     return [inventory_view(inv, item) for inv, item in shop_service.inventory(db, user_id)]
 
 
 @router.post("", status_code=201)
 def grant(user_id: int, data: Grant, admin: AdminUser, db: DbSession) -> InventoryItemResponse:
-    if not db.get(User, user_id):
-        raise AppError(404, "USER_NOT_FOUND", "Сотрудник не найден")
+    get_user(db, user_id)
     user = lock_user(db, user_id)
     item = db.get(ShopItem, data.shop_item_id)
     if not item or item.merch or not item.is_active or item.office_id not in (None, user.office_id):
@@ -49,8 +48,7 @@ def grant(user_id: int, data: Grant, admin: AdminUser, db: DbSession) -> Invento
 
 @router.delete("/{inventory_item_id}", status_code=204)
 def revoke(user_id: int, inventory_item_id: int, data: Reason, admin: AdminUser, db: DbSession) -> None:
-    if not db.get(User, user_id):
-        raise AppError(404, "USER_NOT_FOUND", "Сотрудник не найден")
+    get_user(db, user_id)
     lock_user(db, user_id)
     inv = db.get(UserInventory, inventory_item_id)
     if not inv or inv.user_id != user_id:

@@ -34,7 +34,7 @@ def _scope(db, viewer: User) -> set[int] | None:
 def _ensure_can_view(db, viewer: User, user_id: int) -> User:
     target = db.get(User, user_id)
     scope = _scope(db, viewer)
-    if target is None or (scope is not None and user_id not in scope) or viewer.id == user_id:
+    if target is None or target.deleted_at is not None or (scope is not None and user_id not in scope) or viewer.id == user_id:
         raise AppError(404, "USER_NOT_FOUND", "Сотрудник не найден в вашей структуре")
     return target
 

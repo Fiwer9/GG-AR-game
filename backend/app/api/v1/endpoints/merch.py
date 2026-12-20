@@ -9,7 +9,8 @@ from app.core.dependencies import AdminUser, CurrentUser, DbSession
 from app.core.errors import AppError
 from app.models import ShopItem, ShopPurchase
 from app.schemas.shop import ShopItemResponse
-from app.services import audit_service, merch_service, report_service
+from app.services import audit_service, merch_service, report_service, settings_service
+from app.utils.time import utcnow
 from app.services.locks import lock_user
 
 router = APIRouter(tags=["Merchandise"])
@@ -61,7 +62,7 @@ class DeliveryUpdate(BaseModel):
 
 
 def catalog(db, office_id, admin=False):
-    query = select(ShopItem).where(ShopItem.merch.is_not(None))
+    query = select(ShopItem).where(ShopItem.merch.is_not(None), ShopItem.deleted_at.is_(None))
     if not admin or office_id:
         query = query.where(ShopItem.office_id == office_id) if admin else query.where(
             ShopItem.office_id.is_(None) | (ShopItem.office_id == office_id))
@@ -101,7 +102,7 @@ def create_achievement(data: CatalogCreate, admin: AdminUser, db: DbSession) -> 
 @router.patch("/admin/achievements/{item_id}")
 def update_achievement(item_id: int, data: CatalogUpdate, admin: AdminUser, db: DbSession) -> CatalogCard:
     item = db.scalar(select(ShopItem).where(ShopItem.id == item_id).with_for_update())
-    if not item or not item.merch:
+    if not item or not item.merch or item.deleted_at is not None:
         raise AppError(404, "ITEM_NOT_FOUND", "Товар не найден")
     fields = data.model_dump(exclude_unset=True, exclude={"revision"})
     if "stock" in fields and data.revision != item.merch["revision"]:
@@ -114,6 +115,25 @@ def update_achievement(item_id: int, data: CatalogUpdate, admin: AdminUser, db: 
     audit_service.log(db, admin.id, "merch_updated", "shop_item", item.id, changes)
     db.commit()
     return merch_service.card(db, item)
+
+
+@router.delete("/admin/achievements/{item_id}", status_code=204)
+def delete_achievement(item_id: int, admin: AdminUser, db: DbSession) -> None:
+    """Скрыть мерч из каталога с сохранением оплаченных заказов."""
+    settings_service.lock_settings(db)
+    item = db.scalar(select(ShopItem).where(ShopItem.id == item_id).with_for_update())
+    if not item or not item.merch or item.deleted_at is not None:
+        raise AppError(404, "ITEM_NOT_FOUND", "Товар не найден")
+    prizes = [prize.label for prize in settings_service.get(db).fortune_wheel.prizes
+              if prize.is_active and prize.shop_item_id == item.id]
+    if prizes:
+        raise AppError(409, "MERCH_USED_AS_PRIZE",
+                       f"Товар используется в призе «{prizes[0]}». Сначала замените или отключите этот приз.",
+                       {"prizes": prizes})
+    item.deleted_at = utcnow()
+    item.is_active = False
+    audit_service.log(db, admin.id, "merch_deleted", "shop_item", item.id, {"name": item.name})
+    db.commit()
 
 
 def delivery_view(purchase, item):
