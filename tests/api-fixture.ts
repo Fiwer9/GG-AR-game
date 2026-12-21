@@ -234,6 +234,7 @@ export function handler(
           tasks_completed: done.length,
           is_me: true,
         },
+        ...[1,3,4].map(rank => ({rank,name:"И. Иванов",attendance_percent:rank===1 ? (params.get("period")==="week"?50:30):0,coins_earned:0,tasks_completed:0,is_me:false})),
       ],
     })
   if (path === "/me/goal") {
@@ -391,7 +392,7 @@ export function handler(
       r = a?.route
     if (!open) return error("Отметьте вход в офис.")
     if (!a || !r || !r.next_point || body.qr_code !== "point-" + r.next_point.id)
-      return error("Нужна другая точка маршрута.")
+      return Response.json({error:{code:"INVALID_ROUTE_STEP",message:"Нужна другая точка маршрута."}},{status:409})
     r.points[r.completed_steps].completed = true
     r.completed_steps++
     r.next_point = r.completed_steps === 2 ? points[0] : null

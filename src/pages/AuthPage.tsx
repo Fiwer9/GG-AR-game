@@ -4,6 +4,7 @@ import { api, save, type S } from "../api/client"
 export function AuthPage({ change }: { change: boolean }) {
   const { pathname, search } = useLocation(),
     navigate = useNavigate()
+  const register = !change && pathname === "/register"
   const forgot = !change && pathname === "/forgot-password",
     reset = !change && pathname === "/reset-password"
   const [pending, setPending] = useState(false),
@@ -15,11 +16,17 @@ export function AuthPage({ change }: { change: boolean }) {
       ? "Восстановление доступа"
       : reset
         ? "Новый пароль"
-        : "Вход"
+        : register
+          ? "Регистрация"
+          : "Вход"
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (pending) return
     const body = Object.fromEntries(new FormData(e.currentTarget))
+    if (register) {
+      for (const key of ["first_name", "last_name", "email"]) body[key] = String(body[key]).trim()
+      if (!body.first_name || !body.last_name) return setError("Укажите имя и фамилию.")
+    }
     setPending(true)
     setError("")
     try {
@@ -34,7 +41,7 @@ export function AuthPage({ change }: { change: boolean }) {
         return
       }
       const token = await api<S["TokenResponse"]>(
-        change ? "/auth/change-password" : "/auth/login",
+        change ? "/auth/change-password" : register ? "/auth/register" : "/auth/login",
         "POST",
         body,
       )
@@ -56,6 +63,18 @@ export function AuthPage({ change }: { change: boolean }) {
         <h1>{title}</h1>
         {change && <p>Установите постоянный пароль для входа.</p>}
         {reset && <p>Введите код из письма и новый пароль.</p>}
+        {register && (
+          <>
+            <label>
+              Имя
+              <input name="first_name" required maxLength={100} autoComplete="given-name" />
+            </label>
+            <label>
+              Фамилия
+              <input name="last_name" required maxLength={100} autoComplete="family-name" />
+            </label>
+          </>
+        )}
         {!change && !reset && (
           <label>
             Почта
@@ -70,14 +89,18 @@ export function AuthPage({ change }: { change: boolean }) {
         )}
         {!forgot && !reset && (
           <div className="password-field">
-            <label htmlFor="login-password">{change ? "Временный пароль" : "Пароль"}</label>
+            <label htmlFor="login-password">
+              {change ? "Временный пароль" : register ? "Пароль, от 8 символов" : "Пароль"}
+            </label>
             <div className="password-row">
               <input
                 id="login-password"
                 required
                 type={show ? "text" : "password"}
                 name={change ? "current_password" : "password"}
-                autoComplete="current-password"
+                minLength={register ? 8 : undefined}
+                maxLength={register ? 128 : undefined}
+                autoComplete={register ? "new-password" : "current-password"}
               />
               <button
                 type="button"
@@ -123,17 +146,30 @@ export function AuthPage({ change }: { change: boolean }) {
           </p>
         )}
         <button disabled={pending} className="btn btn-red auth-submit">
-          {pending ? "Подождите…" : forgot ? "Получить код" : change || reset ? "Сохранить" : "Войти"}
+          {pending
+            ? "Подождите…"
+            : forgot
+              ? "Получить код"
+              : change || reset
+                ? "Сохранить"
+                : register
+                  ? "Зарегистрироваться"
+                  : "Войти"}
         </button>
         <p className="auth-switch">
           {change ? (
             <button type="button" className="btn" onClick={() => save(null)}>
               Выйти
             </button>
-          ) : forgot || reset ? (
+          ) : forgot || reset || register ? (
             <Link to="/auth">Вернуться ко входу</Link>
           ) : (
-            <Link to="/forgot-password">Забыли пароль?</Link>
+            <>
+              <Link to="/register" className="btn register-link">
+                Регистрация
+              </Link>
+              <Link to="/forgot-password">Забыли пароль?</Link>
+            </>
           )}
         </p>
       </form>

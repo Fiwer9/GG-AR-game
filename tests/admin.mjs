@@ -151,12 +151,12 @@ try {
       route.fulfill({
         status: 403,
         json: {
-          error: { code: "GLOBAL_ADMIN_REQUIRED", message: "Операция доступна администратору системы" },
+          error: { code: "FORBIDDEN", message: "Доступ запрещён" },
         },
       }),
     )
     await go("/admin/departments")
-    await p.getByText("Нужны права администратора системы").waitFor()
+    await p.getByText("Нет доступа к разделу").waitFor()
     assert.equal(await p.locator(".panel-content .panel-row").count(), 0)
     await p.unroute("**/api/v1/admin/departments*")
     await click("Проверить доступ")
@@ -367,11 +367,11 @@ try {
     }
     await p.fill("[name=daily_game_coin_limit]", "88")
     await p.fill('[name="rewards.question"]', "15")
-    assert.equal(await p.locator(".setting-switch").count(), 0)
+    await p.getByRole("switch", {name:"Самостоятельная регистрация"}).check()
     const rules = await saveInline()
     assert.equal(rules.daily_game_coin_limit, 88)
     assert.equal(rules.rewards.question, 15)
-    assert.equal(rules.self_registration_enabled, undefined)
+    assert.equal(rules.self_registration_enabled, true)
     assert.ok(!rules.fortune_wheel)
     await click("Колесо удачи")
     await p.fill("[name=max_spins_per_day]", "6")
@@ -428,6 +428,22 @@ try {
     for (const [i, state] of ["present", "absent", "none", "open"].entries())
       await p.waitForSelector(".month button:nth-of-type(" + (i + 1) + ')[data-state="' + state + '"]')
     console.log("Calendar and inline settings ok")
+    for (const section of ["shop-items", "milestones", "game-points", "achievements", "users"]) {
+      await go("/admin/" + section)
+      await p.locator(".panel-row").last().click()
+      const trigger = p.locator(".record-danger")
+      const method = "DELETE"
+      assert.match(await trigger.innerText(), /Удалить/)
+      await trigger.click()
+      await p.keyboard.press("Escape")
+      await trigger.click()
+      const sent = p.waitForRequest(r => r.method() === method && r.url().includes("/admin/" + section + "/"))
+      await p.locator("dialog dialog footer .btn-red").click()
+      const req = await sent
+      assert.equal(req.postData(), null)
+      await p.waitForSelector("dialog", { state: "detached" })
+    }
+    console.log("Five record deletion scenarios ok")
     console.log(links.length + " admin sections")
   }
   assert.deepEqual(errors, [])

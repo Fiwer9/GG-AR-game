@@ -6,10 +6,11 @@ import { ShopTabs } from "./ShopPage"
 type Prize = S["WheelPrizeView"]
 const colors = ["#ffd574", "#ef3124", "#242e48", "#fff4e8", "#c31f1e", "#f59b83", "#f8b649", "#80d7c0"]
 function sectors(prizes: Prize[]) {
-  const groups = new Map<string, { key: string; labels: string[]; weight: number }>()
+  const groups = new Map<string, { key: string; ids: string[]; labels: string[]; weight: number }>()
   for (const p of prizes) {
     const key = String(p.section ?? p.id)
-    const g = groups.get(key) ?? { key, labels: [], weight: 0 }
+    const g = groups.get(key) ?? { key, ids: [], labels: [], weight: 0 }
+    g.ids.push(String(p.id))
     g.labels.push(p.label)
     g.weight += p.weight ?? 1
     groups.set(key, g)
@@ -75,9 +76,14 @@ export function WheelPage() {
     freeze(w.prizes)
     spin.mutate(undefined, {
       onSuccess: (r) => {
-        const target = before.find((g) => g.key === String(r.prize.section ?? r.prize.id))
+        const target =
+          before.find((g) => g.ids.includes(String(r.prize.id))) ??
+          before.find((g) => g.key === String(r.prize.section ?? r.prize.id))
         if (target) {
-          rotate((a) => a + 1440 + ((720 - target.mid - (a % 360)) % 360))
+          // Keep the pointer inside the server-awarded sector, away from its edges.
+          const stop = target.start + (target.end - target.start) * (0.18 + Math.random() * 0.64)
+          const turns = 4 + Math.floor(Math.random() * 3)
+          rotate((a) => a + turns * 360 + ((720 - stop - (a % 360)) % 360))
           set(true)
         }
       },
@@ -181,7 +187,6 @@ export function WheelPage() {
                   close={() => {
                     freeze(null)
                     spin.reset()
-                    rotate(0)
                   }}
                 />
               )}

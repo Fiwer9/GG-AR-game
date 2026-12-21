@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useMutation } from "@tanstack/react-query"
-import { api, cache, useData, useMe, date, type S } from "../api/client"
+import { ApiError, api, cache, useData, useMe, date, type S } from "../api/client"
 import { Camera } from "../components/Camera"
 import { Character } from "../components/Character"
 import { Burst, Pixel } from "../components/Effects"
@@ -51,18 +51,25 @@ function Frame({ title, back = "/" }: { title: string; back?: string }) {
     </header>
   )
 }
+class RouteCodeError extends Error {}
+function scanErrorTitle(error: Error) {
+  if (error instanceof RouteCodeError) return "Код распознан · этап не засчитан"
+  if (error instanceof ApiError && ["INVALID_ROUTE_STEP", "INVALID_QR_CODE"].includes(error.code))
+    return "Код распознан, но не подходит"
+  return "Не удалось отметить точку"
+}
+
 export function ScanPage() {
   const { pointId } = useParams(),
     [search] = useSearchParams(),
     route = Number(search.get("route")),
     go = useNavigate()
   const reticle = useRef<HTMLDivElement>(null)
-  const [code, recognize] = useState(""),
-    [hint, showHint] = useState(false)
+  const [hint, showHint] = useState(false)
   const scan = useMutation({
     mutationFn: async (qr_code: string) => {
       if (qr_code.startsWith("GGAR1.") && (route || pointId))
-        throw Error("Это код посещения офиса. Наведите камеру на код игровой точки.")
+        throw new RouteCodeError("Это код посещения офиса. Наведите камеру на код игровой точки.")
       if (!route && qr_code.startsWith("GGAR1.")) return api<Visit>("/visits/scan", "POST", { qr_code })
       const res = await api<S["ScanResponse"]>(
         route ? "/game-routes/" + route + "/scan" : "/game-points/scan",
@@ -77,6 +84,12 @@ export function ScanPage() {
       ) {
         void cache.invalidateQueries()
         throw Error("Отсканирована другая точка. Её задание доступно на главной.")
+      }
+      if (route && !res.route_step?.accepted) {
+        if (res.assignment) updateGame(res.assignment)
+        if (res.route_step?.already_completed)
+          throw new RouteCodeError("Вы уже отметили эту точку. Отсканируйте код следующего этапа.")
+        throw new RouteCodeError("Нужна другая точка маршрута. Проверьте название этапа.")
       }
       if (!res.assignment) {
         void cache.invalidateQueries({ queryKey: ["/game-points"] })
@@ -94,21 +107,13 @@ export function ScanPage() {
       go("/ar/" + r.assignment.id, { replace: true, state: { step: r.route_step } })
     },
   })
-  const searching = scan.isIdle && !code
+  const searching = scan.isIdle
   useEffect(() => {
     if (!searching) return
     const timer = setTimeout(() => showHint(true), 7500)
     return () => clearTimeout(timer)
   }, [searching])
-  function submit(data: string) {
-    if (route) {
-      recognize(data)
-      return
-    }
-    scan.mutate(data)
-  }
   function reset() {
-    recognize("")
     showHint(false)
     scan.reset()
   }
@@ -117,9 +122,9 @@ export function ScanPage() {
   return (
     <section className="camera scene scanner">
       <Frame title={route ? "Следующая точка" : "Сканирование QR"} back={back} />
+      {(searching || !!route) && <Camera scan={searching ? scan.mutate : undefined} reticle={reticle} />}
       {searching && (
         <>
-          <Camera scan={submit} reticle={reticle} />
           <div className="reticle" ref={reticle}>
             <i />
           </div>
@@ -141,7 +146,7 @@ export function ScanPage() {
           <h1>Проверяем код…</h1>
         ) : scan.error ? (
           <>
-            <h1>Не удалось отметить точку</h1>
+            <h1>{scanErrorTitle(scan.error)}</h1>
             <p role="alert">{scan.error.message}</p>
             <button className="btn btn-red" onClick={reset}>
               Сканировать снова
@@ -159,16 +164,6 @@ export function ScanPage() {
             <Link className="btn btn-red" to="/">
               На главную
             </Link>
-          </>
-        ) : code ? (
-          <>
-            <h1>Код распознан</h1>
-            <button className="btn btn-red" onClick={() => scan.mutate(code)}>
-              Отметить точку
-            </button>
-            <button className="btn btn-ghost" onClick={reset}>
-              Другой код
-            </button>
           </>
         ) : null}
       </div>
@@ -305,10 +300,10 @@ export function ArPage() {
         : step?.accepted
           ? "correct"
           : "idle"
-  const needsCamera = started && !done && !ended
+  const needsCamera = !done && !ended
   const intro = !started && !done && !ended
   const unlocked = active
-  const canPlay = needsCamera && unlocked
+  const canPlay = started && needsCamera && unlocked
   const showObject = canPlay && !feedback && (!route || !found)
   function begin() {
     start(true)
@@ -403,7 +398,7 @@ export function ArPage() {
               {a.status === "in_progress" ? "Продолжить" : "Начать с камерой"}
             </button>
           </>
-        ) : !unlocked ? (
+        ) : !unlocked && !route ? (
           <h1>Подключаем камеру…</h1>
         ) : route && next ? (
           <>
@@ -423,20 +418,19 @@ export function ArPage() {
               ))}
             </ol>
             <h1>{next.name}</h1>
-            <p>{info?.hint || [next.floor, next.zone_name].filter(Boolean).join(" · ")}</p>
-            {found ? (
-              <>
-                <p>{info?.instruction || "Подойдите к точке и отсканируйте её QR-код."}</p>
-                <Link className="btn btn-red" to={"/scan?route=" + a.id}>
-                  <IconQr />
-                  Сканировать этап
-                </Link>
-              </>
-            ) : (
-              <button className="btn btn-ghost" onClick={() => find(true)}>
-                Показать подсказку
-              </button>
+            <p>{[next.floor, next.zone_name].filter(Boolean).join(" · ")}</p>
+            <Link className="btn btn-red" to={"/scan?route=" + a.id}>
+              <IconQr /> Сканировать этап
+            </Link>
+            {found && (
+              <p role="status">
+                {[info?.hint, info?.instruction].filter(Boolean).join(" ") ||
+                  "Подойдите к точке и отсканируйте её QR-код."}
+              </p>
             )}
+            <button className="btn btn-ghost" aria-expanded={found} onClick={() => find(!found)}>
+              {found ? "Скрыть подсказку" : "Показать подсказку"}
+            </button>
           </>
         ) : q ? (
           <>

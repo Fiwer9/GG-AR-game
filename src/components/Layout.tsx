@@ -11,7 +11,6 @@ import {
   IconUser,
   IconQr,
   IconBell,
-  IconTasks,
   IconTrophy,
   IconCoin,
 } from "../icons"
@@ -20,7 +19,6 @@ const links = [
   ["/", "Главная", IconHome],
   ["/shop", "Магазин", IconBag],
   ["/scan", "Сканировать QR", IconQr],
-  ["/activity", "История", IconTasks],
   ["/profile", "Профиль", IconUser],
 ] as const
 export function Spinner() {
@@ -137,6 +135,7 @@ export function Layout() {
             className={({ isActive }) => {
               const active =
                 isActive ||
+                (to === "/" && pathname === "/activity") ||
                 (to === "/profile" && ["/my-avatar", "/profile-customization"].includes(pathname)) ||
                 (to === "/shop" && ["/shop-wheel", "/achievements"].includes(pathname)) ||
                 (to === "/scan" && pathname.startsWith("/ar/"))
@@ -150,7 +149,7 @@ export function Layout() {
         {!mobile && feature("ranking") && (
           <NavLink className="nav-link" to="/leaderboard">
             <IconTrophy aria-hidden="true" />
-            Рейтинг
+            Таблица лидеров
           </NavLink>
         )}
         {!mobile && ["manager", "admin"].includes(m.role) && (

@@ -190,7 +190,7 @@ export function HomePage() {
           <section className="card">
             <header className="card-head split">
               <h2>Моя активность</h2>
-              <Link to="/profile">Подробнее ›</Link>
+              <Link to="/activity">Подробнее ›</Link>
             </header>
             <Loading query={today} />
             {day && (

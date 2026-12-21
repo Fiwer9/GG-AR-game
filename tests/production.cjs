@@ -190,7 +190,21 @@ const { chromium } = require("playwright-core"),
     assert.equal(await fourth.innerText(), "4")
     const mark = await fourth.boundingBox()
     const pointer = await p.locator(".wheel-pointer circle").boundingBox()
-    assert(Math.abs(mark.x + mark.width / 2 - pointer.x - pointer.width / 2) < 1 && mark.y > pointer.y)
+    const disc = await p.locator(".wheel-disc").boundingBox()
+    const offset = Math.abs(mark.x + mark.width / 2 - pointer.x - pointer.width / 2)
+    assert(offset < disc.width * 0.032 && mark.y > pointer.y && mark.y < disc.y + disc.height / 2)
+    const rotation = () => p.locator(".wheel-disc").evaluate(el => parseFloat(el.style.transform.slice(7)))
+    const first = await rotation()
+    await p.click(".wheel-result button")
+    assert.equal(await rotation(), first)
+    await p.click(".wheel-spin")
+    await p.waitForSelector(".wheel-result", { timeout: 6000 })
+    const second = await rotation()
+    for (const degrees of [first, second]) {
+      const stop = (360 - degrees % 360) % 360
+      assert(stop > 360 * 0.54 && stop < 360 * 0.56)
+    }
+    assert(second > first + 1080)
     console.log("spin ok")
     await p.goto(origin + "ar/7")
     await p.click(".scene-sheet button")

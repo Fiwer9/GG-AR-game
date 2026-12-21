@@ -266,7 +266,9 @@ export function Editor({
   action: a,
   close,
   extras,
+  danger,
 }: {
+  danger?: React.ReactNode
   extras?: React.ReactNode
   action: Action
   close: (saved: boolean) => void
@@ -388,6 +390,7 @@ export function Editor({
           )}
           {(error || mutation.error) && <p role="alert">{error || mutation.error?.message}</p>}
           <footer>
+            {!mutation.isPending && !partial && danger}
             <button type="button" disabled={mutation.isPending} className="btn" onClick={() => close(false)}>
               Отмена
             </button>

@@ -38,6 +38,11 @@ function Rules({ value, save }: { value: Row; save: (r: Row) => void }) {
             }
           />
         </label>
+        <Switch
+          label="Самостоятельная регистрация"
+          checked={value.self_registration_enabled}
+          change={(enabled) => save({ ...value, self_registration_enabled: enabled })}
+        />
       </div>
       <div className="rule-columns">
         {["rewards", "cooldown_days"]
@@ -83,7 +88,9 @@ export function InlineSettings({ row, wheel }: { row: Row; wheel: boolean }) {
   const [draft, set] = useState<Row>()
   const [original, start] = useState<Row>()
   const value = draft ?? row
-  const keys = wheel ? ["fortune_wheel"] : ["daily_game_coin_limit", "rewards", "cooldown_days"]
+  const keys = wheel
+    ? ["fortune_wheel"]
+    : ["daily_game_coin_limit", "self_registration_enabled", "rewards", "cooldown_days"]
   const changed = (a: Row, b: Row, k: string) => JSON.stringify(a[k]) !== JSON.stringify(b[k])
   const dirty = keys.filter((k) => changed(value, original ?? row, k))
   const conflict = original && dirty.some((k) => changed(original, row, k))

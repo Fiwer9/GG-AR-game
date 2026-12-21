@@ -30,7 +30,7 @@ export function Card({
     >
       <header>
         <h2>{title}</h2>
-        <button className="btn" aria-label="Закрыть карточку" onClick={close}>
+        <button type="button" className="btn" aria-label="Закрыть карточку" onClick={close}>
           ✕
         </button>
       </header>

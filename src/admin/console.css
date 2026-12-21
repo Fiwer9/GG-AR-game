@@ -1151,3 +1151,12 @@
     padding: 8px 6px;
   }
 }
+
+.panel-dialog .btn.record-danger {
+  margin-right: auto;
+  background: #ffedeb;
+  color: #b51c13;
+}
+.panel-dialog .btn.record-danger:hover { color:white; background:#cb2119 }
+.panel-dialog footer:has(> .record-danger) { flex-wrap:wrap }
+.row-info > .record-danger { margin-top: 16px }

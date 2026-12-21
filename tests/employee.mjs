@@ -1,4 +1,4 @@
-import { isolate, login, testConfig, state } from "./intercept.mjs"
+import { isolate, testConfig, state } from "./intercept.mjs"
 import { chromium } from "playwright-core"
 import { createServer } from "vite"
 import { createRequire } from "node:module"
@@ -27,7 +27,15 @@ try {
     see = (x) => p.getByText(x, { exact: false }).first().waitFor()
   await isolate(p, "employee")
   await go("/")
-  await login(p)
+  await t("Регистрация")
+  const fields = {first_name:"Иван",last_name:"Иванов",email:"employee@example.org",password:"test-only"}
+  for (const [k,v] of Object.entries(fields)) await p.fill("[name="+k+"]",v)
+  await p.route("**/auth/register",r=>r.fulfill({status:403,json:{error:{message:"Регистрация отключена"}}}),{times:1})
+  await c(".auth-submit")
+  await see("Регистрация отключена")
+  const registration = p.waitForRequest("**/auth/register")
+  await c(".auth-submit")
+  assert.deepEqual((await registration).postDataJSON(),fields)
   await c("fieldset:first-of-type .choice:last-child")
   await c(".face:last-child")
   await c(".outfit:last-child")
@@ -38,17 +46,24 @@ try {
   await p.click('a.btn[href="/leaderboard"]')
   await see("А. Смирнова")
   await see("50%")
+  assert.equal(await p.locator(".podium-card").count(), 3)
+  assert.equal(await p.locator(".board-list li").count(), 1)
   for (const period of ["month", "three_years"]) {
     const response = p.waitForResponse("**/leaderboard?period=" + period)
-    await p.getByLabel("Период", { exact: true }).selectOption(period)
+    await p.click(".period-switch [value=" + period + "]")
     assert.equal((await response).status(), 200)
     await see("30%")
   }
   await go("/my-avatar")
+  await see("Мой аватар")
+  assert.equal(await p.locator(".wardrobe-item").count(), 4)
+  assert.equal(await p.locator(".wardrobe-item[aria-pressed=true]").count(), 2)
+  await c(".outfit:first-child")
   await c(".face:first-child")
   await c(".round-close")
   await p.waitForURL("**/profile")
   assert.equal((await state()).avatar.face, 1)
+  assert.equal((await state()).avatar.outfit, 1)
   await go("/shop")
   await p.waitForSelector(".product-card")
   assert.equal(await p.getByLabel("Сортировка").inputValue(), "price")
@@ -68,6 +83,11 @@ try {
   assert.equal(await p.locator(".point a[href='/scan/4']").count(), 1)
   assert.equal(await p.locator(".point a[href='/ar/7']").count(), 1)
   await p.unroute("**/game-points")
+  assert.equal(await p.locator('nav a[href="/activity"]').count(), 0)
+  await c('.home-page .card-head a[href="/activity"]')
+  await p.waitForURL("**/activity")
+  await see("Моя активность")
+  await see("Коины")
   await go("/achievements")
   await see("Термокружка")
   const target = p.locator(".merch-grid .goal-toggle").first()
@@ -106,7 +126,11 @@ try {
         console.error(e.message)
         throw e
       })
-      setInterval(() => ctx.drawImage(img, 80, 80), 100)
+      setInterval(() => {
+        const current = sessionStorage.getItem("video")
+        if (current && current !== img.src) img.src = current
+        if (img.complete && img.naturalWidth) ctx.drawImage(img, 80, 80)
+      }, 100)
       return el.captureStream(10)
     }
   })
@@ -149,15 +173,22 @@ try {
   await see("Покупка оформлена")
   await qr("point-3")
   await go("/scan/3")
-  for (const id of ["3", "2", "1"]) {
-    if (id !== "3") await t("Отметить точку")
-    if (id !== "1") {
-      await c(".scene-sheet .btn-red")
-      await c(".find-object")
-      await qr("point-" + (Number(id) - 1))
-      await t("Сканировать этап")
-    }
-  }
+  await p.waitForURL("**/ar/3")
+  await p.waitForFunction(() => document.querySelector("video")?.readyState >= 2)
+  await c(".scene-sheet .btn-red")
+  await see("Сканировать этап")
+  await t("Показать подсказку")
+  await see("Сканировать этап")
+  await t("Скрыть подсказку")
+  await qr("point-1")
+  await t("Сканировать этап")
+  await see("Код распознан, но не подходит")
+  await qr("point-2")
+  await p.waitForTimeout(300)
+  await t("Сканировать снова")
+  await t("Продолжить")
+  await qr("point-1")
+  await t("Сканировать этап")
   await see("Задание завершено")
   assert.equal((await state()).awards[3], 40)
   await qr("point-3")
@@ -215,6 +246,7 @@ try {
     ["/shop-wheel", ".wheel-stage"],
     ["/notifications", ".notice-panel"],
     ["/activity", ".card"],
+    ["/leaderboard", ".podium"],
     ["/my-avatar", ".face"],
   ]) {
     await go(path)

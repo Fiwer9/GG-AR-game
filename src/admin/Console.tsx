@@ -1,3 +1,4 @@
+import { RemoveRecord } from "./RemoveRecord"
 import { backdropClick } from "../components/backdrop"
 import { GameForm } from "./GameForm"
 import { InlineSettings } from "./Settings"
@@ -151,13 +152,14 @@ function Download({ path, text, file, point }: { path: string; text: string; fil
 }
 type Props = { section: Section; admin: boolean }
 function Actions({
+  done,
   close,
   section: s,
   admin,
   r,
   path,
   edit,
-}: { close: () => void; r: Row; path: string; edit: (a: Action) => void } & Props) {
+}: { done: (message: string) => void; close: () => void; r: Row; path: string; edit: (a: Action) => void } & Props) {
   const [tab, open] = useState(s.path === "offices" ? "departments" : "")
   const id = r.id ?? r.visit_id ?? r.spin_id
   const one = path + "/" + encodeURIComponent(String(id)),
@@ -287,7 +289,10 @@ function Actions({
         ) : tab ? (
           <Detail key={tab} path={one + "/" + tab} />
         ) : user && admin ? (
-          <Detail path={one} />
+          <>
+            <Detail path={one} />
+            <RemoveRecord section={s.path} row={r} done={done} />
+          </>
         ) : (
           <Data value={r} />
         )}
@@ -388,16 +393,8 @@ function List({ section: s, admin, officeId }: Props & { officeId?: number }) {
           </div>
         </header>
         <div role="alert" className="access-notice">
-          <strong>
-            {denied.code === "GLOBAL_ADMIN_REQUIRED"
-              ? "Нужны права администратора системы"
-              : "Нет доступа к разделу"}
-          </strong>
-          <p>
-            {denied.code === "GLOBAL_ADMIN_REQUIRED"
-              ? "Сервер ограничил права этой учётной записи одним офисом. Для доступа к разделу войдите под системной учётной записью или обратитесь к администратору сервера."
-              : denied.message}
-          </p>
+          <strong>Нет доступа к разделу</strong>
+          <p>Проверьте, что у вашей учётной записи есть роль администратора.</p>
           <button className="btn" disabled={query.isFetching} onClick={() => void query.refetch()}>
             Проверить доступ
           </button>
@@ -418,6 +415,13 @@ function List({ section: s, admin, officeId }: Props & { officeId?: number }) {
         }}
       />
     )
+  function removed(message: string) {
+    expand(undefined)
+    edit(undefined)
+    remember(undefined)
+    say(message)
+    if (rows.length === 1 && offset > 0) page(Math.max(0, offset - 20))
+  }
   function openRow(r: Row, i: number) {
     if (
       admin &&
@@ -632,6 +636,7 @@ function List({ section: s, admin, officeId }: Props & { officeId?: number }) {
       )}
       {selected && (
         <Actions
+          done={removed}
           key={expanded}
           close={() => expand(undefined)}
           section={s}
@@ -645,6 +650,7 @@ function List({ section: s, admin, officeId }: Props & { officeId?: number }) {
         <Editor
           key={editing.method + editing.path + editing.title}
           action={editing}
+          danger={admin && editing.method === "PATCH" && editing.row && s.path !== "users" ? <RemoveRecord section={s.path} row={editing.row} done={removed} /> : null}
           extras={
             editing.method === "PATCH" && editing.row?.id != null ? (
               <div className="controls">
@@ -656,10 +662,10 @@ function List({ section: s, admin, officeId }: Props & { officeId?: number }) {
                     file={"point-" + editing.row.id + ".png"}
                   />
                 )}
-                {s.remove && s.path !== "qr-devices" && (
+                {s.path === "departments" && (
                   <button
                     type="button"
-                    className={s.path === "departments" ? "btn btn-red dept-delete" : "btn"}
+                    className="btn btn-red dept-delete"
                     onClick={() => {
                       remember(editing)
                       edit({

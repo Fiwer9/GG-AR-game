@@ -58,7 +58,7 @@ function Private() {
           <Route index element={<HomePage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="profile-customization" element={<ProfilePage customize />} />
-          <Route path="my-avatar" element={<AvatarPage />} />
+          <Route path="my-avatar" element={<><ProfilePage /><AvatarPage /></>} />
           <Route path="shop" element={<ShopPage />} />
           {feature("merch") && <Route path="achievements" element={<ShopPage rewards />} />}
           <Route path="shop-wheel" element={<WheelPage />} />
