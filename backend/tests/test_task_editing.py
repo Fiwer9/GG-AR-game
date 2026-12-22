@@ -64,5 +64,6 @@ def test_route_reordered_without_changing_existing_progress(client, admin, auth,
     assert edit.status_code == 200, edit.text
     new = scan(client, other, "ROUTE-A")["assignment"]
     assert new["route"]["next_point"]["id"] == c.id
-    assert scan(client, auth, "ROUTE-B")["assignment"]["route"]["next_point"]["id"] == c.id
-    assert scan(client, auth, "ROUTE-C")["route_step"]["route_completed"]
+    route_path = f'{API}/game-routes/{old["id"]}/scan'
+    assert client.post(route_path, headers=auth, json={"qr_code": "ROUTE-B"}).json()["assignment"]["route"]["next_point"]["id"] == c.id
+    assert client.post(route_path, headers=auth, json={"qr_code": "ROUTE-C"}).json()["route_step"]["route_completed"]

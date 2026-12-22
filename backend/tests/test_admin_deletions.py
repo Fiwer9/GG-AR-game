@@ -73,10 +73,13 @@ def test_pending_route_keeps_point_when_catalog_route_is_deleted(client, admin, 
     route = f.route_task(db, "Начатый маршрут", [a, b])
     db.commit()
     scan = lambda qr: client.post("/api/v1/game-points/scan", headers=auth, json={"qr_code": qr})
-    assert scan("PENDING-A").json()["status"] == "assigned"
+    started = scan("PENDING-A").json()
+    assert started["status"] == "assigned"
     assert client.delete(f"{A}/tasks/{route.id}", headers=admin).status_code == 204
     point_url = f"{A}/game-points/{b.id}"
     blocked = client.delete(point_url, headers=admin)
     assert blocked.status_code == 409 and blocked.json()["error"]["details"]["route_title"] == "Начатый маршрут"
-    assert scan("PENDING-B").json()["route_step"]["route_completed"]
+    step = client.post(f'{A.removesuffix("/admin")}/game-routes/{started["assignment"]["id"]}/scan',
+                       headers=auth, json={"qr_code": "PENDING-B"})
+    assert step.json()["route_step"]["route_completed"]
     assert client.delete(point_url, headers=admin).status_code == 204

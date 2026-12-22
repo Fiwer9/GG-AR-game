@@ -25,6 +25,13 @@ class GamePointBrief(BaseModel):
     floor: str | None = None
 
 
+class DailyPointView(GamePointBrief):
+    assignment_id: int | None
+    status: str
+    available: bool
+    location: str
+
+
 class OptionView(BaseModel):
     id: int
     text: str
@@ -35,6 +42,7 @@ class QuestionView(BaseModel):
     text: str
     question_type: str
     options: list[OptionView]
+    attempts_remaining: int = 2
     selected_option_id: int | None = None
     is_correct: bool | None = None
     correct_option_id: int | None = None
@@ -95,7 +103,7 @@ class RouteStepResult(BaseModel):
 
 
 class ScanResponse(BaseModel):
-    status: str  # assigned | existing | route_step | no_task_available
+    status: str  # assigned | existing | no_task_available
     assignment: AssignmentView | None
     route_step: RouteStepResult | None
 
@@ -114,7 +122,9 @@ class SubmitAnswerResponse(BaseModel):
     assignment_id: int
     question_id: int
     is_correct: bool
-    correct_option_id: int
+    correct_option_id: int | None
+    selected_option_id: int | None
+    attempts_remaining: int
     coins_awarded: int
     bonus_awarded: int
     daily_limit_reached: bool = False
@@ -144,6 +154,8 @@ class GameTodayResponse(BaseModel):
     attendance_percent: float | None = None
     date: date
     resets_at: datetime
+    requires_check_in: bool
+    missing_slots: int
     assignments: list[AssignmentView]
     game_coins_earned_today: int
     daily_limit: int

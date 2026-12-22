@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core import game_config as gc
 from app.core.errors import INSUFFICIENT_BALANCE, AppError
 from app.models import CoinTransaction, Wallet
-from app.services import daily_activity_service, settings_service
+from app.services import daily_activity_service, game_calendar, settings_service
 from app.utils.time import business_day_bounds, business_today
 
 
@@ -37,8 +37,11 @@ def find_by_key(db: Session, idempotency_key: str) -> CoinTransaction | None:
     ).scalar_one_or_none()
 
 
-def limited_earned_today(db: Session, wallet_id: int) -> int:
-    start, end = business_day_bounds()
+def limited_earned_today(db: Session, wallet_id: int, *, bounds=None) -> int:
+    if bounds is None:
+        user_id = db.scalar(select(Wallet.user_id).where(Wallet.id == wallet_id))
+        bounds = game_calendar.game_day(db, user_id)[2] if user_id is not None else business_day_bounds()
+    start, end = bounds
     total = db.execute(
         select(func.coalesce(func.sum(CoinTransaction.amount), 0)).where(
             CoinTransaction.wallet_id == wallet_id,

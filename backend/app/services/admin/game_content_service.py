@@ -186,6 +186,8 @@ def _validate_questions(task_type: str, questions: list[dict[str, Any]]) -> None
         return
     if not questions:
         raise AppError(400, "INVALID_TASK", "Нужен хотя бы один вопрос")
+    if task_type == "blitz" and len(questions) != 3:
+        raise AppError(400, "INVALID_BLITZ", "Для блица нужны три вопроса")
     if task_type == "question" and len(questions) != 1:
         raise AppError(400, "INVALID_TASK", "Обычный вопрос содержит ровно один вопрос")
     for i, q in enumerate(questions, start=1):
@@ -254,8 +256,6 @@ def create_task(db: Session, admin: User, data: dict[str, Any]) -> Task:
 
 def validate_publication(db, task, questions):
     _validate_questions(task.task_type, questions)
-    if task.task_type == "blitz" and len(questions) != 3:
-        raise AppError(400, "INVALID_BLITZ", "Для блица нужны три вопроса")
     stages = (task.presentation or {}).get("stages", [])
     if task.task_type == "route":
         points = db.scalars(select(PointTaskPool.game_point_id).join(GamePoint)
@@ -301,6 +301,12 @@ def update_task(db: Session, admin: User, task_id: int, data: dict[str, Any]) ->
                 raise AppError(400, "INVALID_ROUTE", "Перед публикацией задайте не менее двух активных точек")
     elif questions:
         _validate_questions(t.task_type, questions)
+    if t.is_active and previous != "published":
+        active_start = db.scalar(select(GamePoint.id).join(PointTaskPool).join(Office).where(
+            PointTaskPool.task_id == t.id, PointTaskPool.is_active, GamePoint.is_active,
+            GamePoint.deleted_at.is_(None), Office.is_active).limit(1))
+        if active_start is None:
+            raise AppError(400, "NO_ACTIVE_START_POINT", "Перед публикацией привяжите активную стартовую точку")
     _validate_reward(t.task_type, t.reward_coins)
     if "repeat_rule" in data:
         _write_rule(db, t.id, data["repeat_rule"])

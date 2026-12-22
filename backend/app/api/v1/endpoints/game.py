@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 
 
 from app.core.dependencies import CurrentUser, DbSession, Limit, Offset, rate_limited
@@ -7,6 +7,7 @@ from app.schemas.game import (
     AssignmentView,
     CompleteRequest,
     CompleteResponse,
+    DailyPointView,
     GameActivityItem,
     GameTodayResponse,
     RouteScanResponse,
@@ -23,10 +24,10 @@ router = APIRouter(tags=["Game"])
 def require_visit(db, user):
     from app.core.config import settings
     from app.core.errors import AppError
-    from app.services.fortune_wheel_service import is_in_office
+    from app.services.game_calendar import has_open_visit
     from app.services.locks import lock_user
     lock_user(db, user.id)
-    if settings.game_requires_visit and not is_in_office(db, user.id):
+    if settings.game_requires_visit and not has_open_visit(db, user.id):
         raise AppError(409, "OFFICE_PRESENCE_REQUIRED", "Сначала зарегистрируйте вход в офис")
 
 
@@ -60,12 +61,13 @@ def get_assignment(assignment_id: int, user: CurrentUser, db: DbSession) -> dict
     dependencies=[Depends(rate_limited("complete", 30))],
 )
 def submit_assignment_answer(
-    assignment_id: int, data: SubmitAnswerRequest, user: CurrentUser, db: DbSession
+    assignment_id: int, data: SubmitAnswerRequest, user: CurrentUser, db: DbSession,
+    idempotency_key: str | None = Header(None, min_length=1, max_length=100),
 ) -> dict:
-    """Отправить ответ на текущий вопрос; повтор того же запроса безопасен."""
+    """Две попытки на вопрос. Повторите Idempotency-Key при сетевом повторе."""
     require_visit(db, user)
     return game_service.submit_assignment_answer(
-        db, user.id, assignment_id, data.question_id, data.option_id
+        db, user.id, assignment_id, data.question_id, data.option_id, idempotency_key
     )
 
 
@@ -96,6 +98,6 @@ def game_activity(user: CurrentUser, db: DbSession, limit: Limit = 20, offset: O
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
-@router.get("/game-points")
+@router.get("/game-points", response_model=list[DailyPointView])
 def points(user: CurrentUser, db: DbSession, office_id: int | None = None) -> list[dict]:
     return game_service.point_list(db, user, office_id)

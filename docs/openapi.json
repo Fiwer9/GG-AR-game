@@ -609,7 +609,7 @@
           "Game"
         ],
         "summary": "Submit Assignment Answer",
-        "description": "Отправить ответ на текущий вопрос; повтор того же запроса безопасен.",
+        "description": "Две попытки на вопрос. Повторите Idempotency-Key при сетевом повторе.",
         "operationId": "submit_assignment_answer_api_v1_game_assignments__assignment_id__answers_post",
         "security": [
           {
@@ -624,6 +624,24 @@
             "schema": {
               "type": "integer",
               "title": "Assignment Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -874,8 +892,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "$ref": "#/components/schemas/DailyPointView"
                   },
                   "title": "Response Points Api V1 Game Points Get"
                 }
@@ -8094,6 +8111,78 @@
         ],
         "title": "CompleteResponse"
       },
+      "DailyPointView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "office_id": {
+            "type": "integer",
+            "title": "Office Id"
+          },
+          "zone_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Name"
+          },
+          "floor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Floor"
+          },
+          "assignment_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignment Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "office_id",
+          "assignment_id",
+          "status",
+          "available",
+          "location"
+        ],
+        "title": "DailyPointView"
+      },
       "DayMetrics": {
         "properties": {
           "date": {
@@ -8747,6 +8836,14 @@
             "format": "date-time",
             "title": "Resets At"
           },
+          "requires_check_in": {
+            "type": "boolean",
+            "title": "Requires Check In"
+          },
+          "missing_slots": {
+            "type": "integer",
+            "title": "Missing Slots"
+          },
           "assignments": {
             "items": {
               "$ref": "#/components/schemas/AssignmentView"
@@ -8779,6 +8876,8 @@
         "required": [
           "date",
           "resets_at",
+          "requires_check_in",
+          "missing_slots",
           "assignments",
           "game_coins_earned_today",
           "daily_limit",
@@ -9985,6 +10084,11 @@
             "type": "array",
             "title": "Options"
           },
+          "attempts_remaining": {
+            "type": "integer",
+            "title": "Attempts Remaining",
+            "default": 2
+          },
           "selected_option_id": {
             "anyOf": [
               {
@@ -11010,8 +11114,30 @@
             "title": "Is Correct"
           },
           "correct_option_id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Correct Option Id"
+          },
+          "selected_option_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Option Id"
+          },
+          "attempts_remaining": {
+            "type": "integer",
+            "title": "Attempts Remaining"
           },
           "coins_awarded": {
             "type": "integer",
@@ -11067,6 +11193,8 @@
           "question_id",
           "is_correct",
           "correct_option_id",
+          "selected_option_id",
+          "attempts_remaining",
           "coins_awarded",
           "bonus_awarded",
           "current_question_index",

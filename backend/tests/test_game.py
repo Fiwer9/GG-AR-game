@@ -188,9 +188,8 @@ def test_route(client, auth, db):
     r = client.post(f"/api/v1/game-routes/{aid}/scan", headers=auth, json={"qr_code": "R2"})
     assert r.json()["route_step"]["already_completed"] is True and r.json()["route_step"]["coins_awarded"] == 0
 
-    # шаг маршрута через общий скан игровой точки
-    r = scan(client, auth, "R3").json()
-    assert r["status"] == "route_step" and r["route_step"]["route_completed"] is True
+    r = client.post(f"/api/v1/game-routes/{aid}/scan", headers=auth, json={"qr_code": "R3"}).json()
+    assert r["route_step"]["route_completed"] is True
     assert r["route_step"]["coins_awarded"] == 25  # 10 + 15
     assert balance(client, auth) == 50             # 10+5 бонус +10 +25
 
@@ -201,19 +200,21 @@ def test_route(client, auth, db):
 def test_daily_limit_60(client, auth, db):
     o = f.office(db)
     tasks = []
-    for i in range(7):
+    for i in range(5):
         p = f.point(db, o.id, f"P{i}")
         t, correct = f.question_task(db, f"Q{i}")
+        t.reward_coins = 25
         f.link(db, p, t)
         tasks.append(correct)
     db.commit()
 
     awarded = []
-    for i, correct in enumerate(tasks):
+    for i, correct in enumerate(tasks[:4]):
         a = scan(client, auth, f"P{i}").json()["assignment"]
         r = client.post(f"/api/v1/game/assignments/{a['id']}/complete", headers=auth, json=answers(correct)).json()
         awarded.append(r["coins_awarded"] + r["bonus_awarded"])
-    assert awarded == [15, 10, 10, 10, 10, 5, 0]
+    assert awarded == [30, 25, 5, 0]
+    assert scan(client, auth, "P4").json()["status"] == "no_task_available"
     w = client.get("/api/v1/me/wallet", headers=auth).json()
     assert w["balance"] == 60 and w["daily_limit_remaining"] == 0
 
