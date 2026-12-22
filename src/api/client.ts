@@ -158,8 +158,8 @@ export function useAction<T, R>(fn: (input: T) => Promise<R>) {
   return useMutation({ mutationFn: fn, onSuccess: () => cache.invalidateQueries() })
 }
 // Keep the same operation ID when a response was lost, even after reloading.
-export async function pay<T>(uid: number, path: string, body: object) {
-  const slot = "gg.payment." + base + ":" + uid + path + JSON.stringify(body)
+export async function pay<T>(uid: number, path: string, body: object, scope = "") {
+  const slot = "gg.payment." + base + ":" + uid + path + JSON.stringify(body) + scope
   const id =
     sessionStorage.getItem(slot) ||
     Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")

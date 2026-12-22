@@ -2452,7 +2452,15 @@ export interface components {
             regenerate_qr: boolean;
         };
         /** GameTodayResponse */
+        DailyPointView: components["schemas"]["GamePointBrief"] & {
+            assignment_id: number | null;
+            status: string;
+            available: boolean;
+            location: string;
+        };
         GameTodayResponse: {
+            requires_check_in: boolean;
+            missing_slots: number;
             /** Attendance Percent */
             attendance_percent?: number | null;
             /**
@@ -2899,6 +2907,7 @@ export interface components {
         };
         /** QuestionView */
         QuestionView: {
+            attempts_remaining?: number;
             /** Id */
             id: number;
             /** Text */
@@ -3221,7 +3230,9 @@ export interface components {
             /** Is Correct */
             is_correct: boolean;
             /** Correct Option Id */
-            correct_option_id: number;
+            correct_option_id: number | null;
+            selected_option_id: number | null;
+            attempts_remaining: number;
             /** Coins Awarded */
             coins_awarded: number;
             /** Bonus Awarded */
@@ -3960,7 +3971,7 @@ export interface operations {
     submit_assignment_answer_api_v1_game_assignments__assignment_id__answers_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: { "idempotency-key"?: string };
             path: {
                 assignment_id: number;
             };
@@ -4111,9 +4122,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["DailyPointView"][];
                 };
             };
             /** @description Validation Error */

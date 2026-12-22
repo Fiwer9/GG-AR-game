@@ -65,7 +65,7 @@ function Pager({ offset, total, set }: { offset: number; total: number; set: (n:
         Назад
       </button>
       <span>
-        {offset + 1}–{Math.min(offset + 20, total)} из {total}
+        {offset + 1} — {Math.min(offset + 20, total)} из {total}
       </span>
       <button className="btn" disabled={offset + 20 >= total} onClick={() => set(offset + 20)}>
         Далее

@@ -1,3 +1,4 @@
+import { prose } from "../typography"
 import { backdropClick } from "../components/backdrop"
 import { categoryName } from "../categories"
 import { useState } from "react"
@@ -116,8 +117,8 @@ function RewardDetails({ item, locked }: { item: Item; locked: boolean }) {
               "● Доступна"
             )}
           </span>
-          <strong>{name}</strong>
-          <p>{item.description}</p>
+          <strong>{prose(name)}</strong>
+          <p>{prose(item.description)}</p>
         </div>
       </div>
       {required > 0 && (
@@ -252,8 +253,8 @@ function Catalog({ rewards }: { rewards: boolean }) {
                 <>
                   <ProductArt item={i} rewards={rewards} />
                   <div className="product-copy">
-                    <strong>{i.name}</strong>
-                    <p>{i.description}</p>
+                    <strong>{prose(i.name)}</strong>
+                    <p>{prose(i.description)}</p>
                   </div>
                 </>
               )}
@@ -302,7 +303,7 @@ function Catalog({ rewards }: { rewards: boolean }) {
           })}
         >
           <section className="modal" role="dialog" aria-modal="true">
-            <h2>{purchase.data ? "Покупка оформлена" : selected.name}</h2>
+            <h2>{purchase.data ? "Покупка оформлена" : prose(selected.name)}</h2>
             <p>
               {purchase.data
                 ? "Остаток: " + coins(purchase.data.balance)

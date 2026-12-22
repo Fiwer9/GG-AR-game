@@ -363,6 +363,11 @@ export function handler(
     const questions = a.questions!,
       q = questions.find((q) => q.id === body.question_id)
     if (!q || q.selected_option_id != null) return error("Ответ уже принят")
+    if (body.option_id !== 1 && !("attempts_remaining" in q)) {
+      Object.assign(q,{attempts_remaining:1})
+      a.status = "in_progress"
+      return send({assignment:a, is_correct:false, attempts_remaining:1,coins_awarded:0,bonus_awarded:0})
+    }
     q.selected_option_id = Number(body.option_id)
     q.is_correct = body.option_id === 1
     q.correct_option_id = 1

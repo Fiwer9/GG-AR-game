@@ -1,7 +1,8 @@
+import { prose } from "../typography"
 import { useState, useEffect, useRef } from "react"
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useMutation } from "@tanstack/react-query"
-import { ApiError, api, cache, useData, useMe, date, type S } from "../api/client"
+import { ApiError, api, pay, cache, useData, useMe, date, type S } from "../api/client"
 import { Camera } from "../components/Camera"
 import { Character } from "../components/Character"
 import { Burst, Pixel } from "../components/Effects"
@@ -223,7 +224,8 @@ function Summary({ a }: { a: Assignment }) {
 export function ArPage() {
   const id = Number(useParams().id),
     url = assignmentPath(id)
-  const look = useMe().data!.ar_avatar as Look
+  const me = useMe().data!
+  const look = me.ar_avatar as Look
   const location = useLocation()
   const [step, clearStep] = useState<Step | null>(location.state?.step ?? null)
   const query = useData<Assignment>(url)
@@ -251,14 +253,26 @@ export function ArPage() {
   }, [a?.expires_at, a?.status, url])
   const answer = useMutation({
     mutationFn: ({ question, selected }: { question: S["QuestionView"]; selected: number }) =>
-      api<Result>(url + "/answers", "POST", { question_id: question.id, option_id: selected }),
+      pay<Result>(
+        me.id,
+        url + "/answers",
+        { question_id: question.id, option_id: selected },
+        ":" + (question.attempts_remaining ?? 2),
+      ),
     onSuccess: (result, { question, selected }) => {
       updateGame(result.assignment)
       show({ question, result, selected })
     },
     onError: async (_err, { question }) => {
       const refreshed = await query.refetch()
-      if (refreshed.data?.questions?.some((x) => x.id === question.id && x.selected_option_id != null)) {
+      if (
+        refreshed.data?.questions?.some(
+          (x) =>
+            x.id === question.id &&
+            (x.selected_option_id != null ||
+              (x.attempts_remaining ?? 2) < (question.attempts_remaining ?? 2)),
+        )
+      ) {
         select(undefined)
         answer.reset()
       }
@@ -300,10 +314,16 @@ export function ArPage() {
         : step?.accepted
           ? "correct"
           : "idle"
-  const needsCamera = !done && !ended
+  const needsCamera = !ended
   const intro = !started && !done && !ended
   const unlocked = active
-  const canPlay = started && needsCamera && unlocked
+  const retry =
+    feedback &&
+    !done &&
+    !feedback.result.is_correct &&
+    (feedback.result.attempts_remaining ?? 1) > 0 &&
+    questions.some((item) => item.id === feedback.question.id && item.selected_option_id == null)
+  const canPlay = started && !done && needsCamera && unlocked
   const showObject = canPlay && !feedback && (!route || !found)
   function begin() {
     start(true)
@@ -342,19 +362,25 @@ export function ArPage() {
           </>
         ) : feedback ? (
           <section aria-live="polite" className="answer-review">
-            <h1 className={success ? "success" : "failure"}>{success ? "✓ Верно!" : "× Неверно"}</h1>
+            <h1 className={success ? "success" : "failure"}>
+              {success ? "✓ Верно!" : retry ? "Неверно, попробуйте ещё раз" : "× Неверно"}
+            </h1>
             {feedback.question.options
-              .filter((o) => o.id === feedback.selected || o.id === feedback.result.correct_option_id)
+              .filter(
+                (o) => o.id === feedback.selected || (!retry && o.id === feedback.result.correct_option_id),
+              )
               .map((o) => (
                 <div
                   key={o.id}
                   className={"response " + (o.id === feedback.result.correct_option_id ? "correct" : "wrong")}
                 >
                   {o.id === feedback.result.correct_option_id ? "✓ " : "× "}
-                  {o.text}
+                  {prose(o.text)}
                 </div>
               ))}
-            {feedback.result.already_submitted ? (
+            {retry ? (
+              <p>Осталась одна попытка. За правильный ответ вы получите коины.</p>
+            ) : feedback.result.already_submitted ? (
               <p>Ответ уже был принят</p>
             ) : reward(feedback.result) > 0 ? (
               <Reward answer value={feedback.result} />
@@ -370,7 +396,7 @@ export function ArPage() {
                 answer.reset()
               }}
             >
-              {done ? "Итоги задания" : "Следующий вопрос"}
+              {retry ? "Попробовать ещё раз" : done ? "Итоги задания" : "Следующий вопрос"}
             </button>
           </section>
         ) : done ? (
@@ -378,8 +404,8 @@ export function ArPage() {
         ) : intro ? (
           <>
             <small>{config.theme || point}</small>
-            <h1>{a.task.title}</h1>
-            <p>{a.task.description || "Для прохождения понадобится камера."}</p>
+            <h1>{prose(a.task.title)}</h1>
+            <p>{prose(a.task.description) || "Для прохождения понадобится камера."}</p>
             {step && (
               <p role="status">
                 {step.already_completed ? "Эта точка уже отмечена" : "Точка отмечена"} ·{" "}
@@ -417,7 +443,7 @@ export function ArPage() {
                 </li>
               ))}
             </ol>
-            <h1>{next.name}</h1>
+            <h1>{prose(next.name)}</h1>
             <p>{[next.floor, next.zone_name].filter(Boolean).join(" · ")}</p>
             <Link className="btn btn-red" to={"/scan?route=" + a.id}>
               <IconQr /> Сканировать этап
@@ -436,9 +462,10 @@ export function ArPage() {
           <>
             <small>
               Вопрос {questions.indexOf(q) + 1} из {questions.length}
+              {q.attempts_remaining === 1 && " · Последняя попытка"}
             </small>
             <progress value={questions.indexOf(q) + 1} max={questions.length} />
-            <h1>{q.text}</h1>
+            <h1>{prose(q.text)}</h1>
             <div className="scene-options">
               {q.options.map((o, i) => (
                 <button
@@ -450,7 +477,7 @@ export function ArPage() {
                   onClick={() => choose(o.id)}
                 >
                   <b>{"АБВГДЕ"[i] ?? i + 1}</b>
-                  {o.text}
+                  {prose(o.text)}
                 </button>
               ))}
             </div>

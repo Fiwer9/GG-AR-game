@@ -1097,3 +1097,7 @@ dialog.wardrobe {
  .leaders .score b {font-size:clamp(16px,5vw,24px)}
  .leaders .board-list li > :nth-child(n+4) {text-align:center}
 }
+
+.resume-route { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:14px; margin:12px 0; background:#fff1ef; border-radius:16px }
+.resume-route small { display:block; margin-top:5px; color:var(--muted) }
+.resume-route b { color:#bf2115; font-size:14px }

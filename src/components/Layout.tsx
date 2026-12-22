@@ -146,10 +146,10 @@ export function Layout() {
             <span>{label}</span>
           </NavLink>
         ))}
-        {!mobile && feature("ranking") && (
-          <NavLink className="nav-link" to="/leaderboard">
+        {feature("ranking") && (
+          <NavLink className={mobile ? "tab" : "nav-link"} to="/leaderboard">
             <IconTrophy aria-hidden="true" />
-            Таблица лидеров
+            <span>{mobile ? "Лидеры" : "Таблица лидеров"}</span>
           </NavLink>
         )}
         {!mobile && ["manager", "admin"].includes(m.role) && (

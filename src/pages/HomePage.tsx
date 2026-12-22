@@ -1,8 +1,9 @@
-import { useContext } from "react"
+import { prose } from "../typography"
+import { useContext, useEffect } from "react"
 import { NoticeContext } from "../components/noticeContext"
 import { Goal } from "../components/Goal"
 import { Link } from "react-router-dom"
-import { feature, currentVisit, useVisit, useMe, useData, coins, date, type S } from "../api/client"
+import { cache, feature, currentVisit, useVisit, useMe, useData, coins, date, type S } from "../api/client"
 import { Head, Loading } from "../components/Layout"
 import {
   IconCoffee,
@@ -17,14 +18,9 @@ import {
   IconCheck,
   IconCoin,
 } from "../icons"
-type Point = S["GamePointBrief"] & {
-  assignment_id: number | null
-  available: boolean
-  status: string
-  location: string
-}
+type Point = S["DailyPointView"]
 const statuses: Record<string, string> = {
-  assigned: "Назначено",
+  assigned: "Доступна",
   in_progress: "В процессе",
   available: "Доступна",
   unavailable: "Недоступна",
@@ -36,15 +32,16 @@ const statuses: Record<string, string> = {
 function PointRow({ p, open, title }: { p: Point; open: boolean; title?: string }) {
   const done = p.status === "completed"
   const finished = done || p.status === "failed" || p.status === "expired"
-  const active = !finished && p.available && (open || !!p.assignment_id)
+  const resume = p.assignment_id && p.status === "in_progress"
+  const active = !finished && open && p.status !== "requires_check_in"
   const state = done ? "done" : active ? "ready" : "closed"
   const label = finished
     ? statuses[p.status]
-    : !p.available
-      ? "Нет задания для вас"
-      : !active
-        ? "Нужен вход в офис"
-        : statuses[p.status] || "Доступна"
+    : !active
+      ? "Нужен вход в офис"
+      : p.available
+        ? statuses[p.status] || "Доступна"
+        : "Сканируйте QR"
   const [kind, Icon] = /кофе|кухн|coffee/i.test(p.name)
     ? (["coffee", IconCoffee] as const)
     : /библиот|книг/i.test(p.name)
@@ -65,7 +62,7 @@ function PointRow({ p, open, title }: { p: Point; open: boolean; title?: string 
       </span>
       <div className="point-copy">
         <div className="point-title">
-          <strong>{p.name}</strong>
+          <strong>{prose(p.name)}</strong>
           <em>{label}</em>
         </div>
         {location && (
@@ -82,11 +79,9 @@ function PointRow({ p, open, title }: { p: Point; open: boolean; title?: string 
           {done ? "Выполнено" : "Результат"}
         </Link>
       ) : active ? (
-        <Link className="btn btn-red" to={p.assignment_id ? "/ar/" + p.assignment_id : "/scan/" + p.id}>
-          {p.assignment_id ? "Продолжить" : "Можно выполнить"}
+        <Link className="btn btn-red" to={resume ? "/ar/" + p.assignment_id : "/scan/" + p.id}>
+          {resume ? "Продолжить" : p.available ? "Можно выполнить" : "Сканировать QR"}
         </Link>
-      ) : open && !finished && !p.assignment_id && p.status === "unavailable" ? (
-        <Link className="btn" to={"/scan/" + p.id}><IconQr /> Проверить QR</Link>
       ) : (
         <button className="btn btn-muted" disabled>
           <IconLock />
@@ -106,6 +101,26 @@ export function HomePage() {
     today = useData<S["GameTodayResponse"] & { attendance_percent?: number }>("/game/today")
   const prefs = useData<S["Preferences"]>("/me/reminders")
   const day = today.data
+  const canPlay = day?.requires_check_in == null ? open : !day.requires_check_in
+  useEffect(() => {
+    if (!day?.resets_at) return
+    const delay = Date.parse(day.resets_at) - Date.now()
+    if (!(delay > 0)) return
+    const timer = setTimeout(() => {
+      void cache.invalidateQueries({ queryKey: ["/game/today"] })
+      void cache.invalidateQueries({ queryKey: ["/game-points"] })
+    }, delay + 250)
+    return () => clearTimeout(timer)
+  }, [day?.resets_at])
+  const routes = day?.assignments.filter(
+    (a) =>
+      a.route?.next_point &&
+      (a.status === "in_progress" || a.route.completed_steps > 0) &&
+      a.status !== "completed" &&
+      a.status !== "expired" &&
+      (!a.expires_at || Date.parse(a.expires_at) > today.dataUpdatedAt),
+  )
+
   return (
     <div className="page home-page">
       <Head
@@ -172,15 +187,33 @@ export function HomePage() {
           <header className="card-head">
             <h2>Игровые точки {points.data && <small>· {points.data.length} в офисе</small>}</h2>
           </header>
+          {canPlay &&
+            routes?.map((a) => (
+              <Link key={a.id} className="resume-route" to={"/ar/" + a.id}>
+                <span>
+                  <strong>{prose(a.task.title)}</strong>
+                  <small>
+                    Этап {a.route!.completed_steps + 1} из {a.route!.total_steps} ·{" "}
+                    {a.route!.next_point?.name}
+                  </small>
+                </span>
+                <b>Продолжить маршрут ›</b>
+              </Link>
+            ))}
           <Loading query={points} />
+          {day && day.missing_slots > 0 && (
+            <p role="status">
+              На сегодня назначено заданий — {day.assignments.length} из 4. Сообщите администратору офиса.
+            </p>
+          )}
           {points.data?.length === 0 && <p>Нет активных точек</p>}
           <ul className="points">
             {points.data?.map((p) => (
               <PointRow
                 key={p.id}
                 p={p}
-                open={open}
-                title={day?.assignments.find((a) => a.id === p.assignment_id)?.task.title}
+                open={canPlay}
+                title={prose(day?.assignments.find((a) => a.id === p.assignment_id)?.task.title)}
               />
             ))}
           </ul>

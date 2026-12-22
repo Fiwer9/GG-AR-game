@@ -1,3 +1,4 @@
+import { prose } from "../typography"
 import { useContext } from "react"
 import { NoticeContext } from "../components/noticeContext"
 import { backdropClick } from "../components/backdrop"
@@ -59,7 +60,7 @@ export function ProfilePage({ customize = false }: { customize?: boolean }) {
               <h2>{m.full_name}</h2>
               <LogoutButton />
             </div>
-            <p>{m.department?.name}</p>
+            <p>{prose(m.department?.name)}</p>
             <p>{m.email}</p>
 
             <p>{(m as typeof m & { office_name?: string }).office_name || visit?.office.name}</p>
@@ -125,8 +126,8 @@ export function ProfilePage({ customize = false }: { customize?: boolean }) {
             >
               {i.image_url ? <img loading="lazy" src={i.image_url} alt="" /> : <IconBag />}
               <div>
-                <strong>{i.name}</strong>
-                <p>{customize ? i.description : date(i.acquired_at)}</p>
+                <strong>{prose(i.name)}</strong>
+                <p>{customize ? prose(i.description) : date(i.acquired_at)}</p>
               </div>
               {customize ? (
                 <button className="btn btn-red" disabled={equip.isPending} onClick={() => equip.mutate(i)}>
@@ -294,7 +295,7 @@ function HistoryList({ kind }: { kind: string }) {
           return (
             <p key={i.id}>
               <span>
-                {i.reason}
+                {prose(i.reason)}
                 <br />
                 {date(i.created_at, zone)} ·{" "}
                 {(

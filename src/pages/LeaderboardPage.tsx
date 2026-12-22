@@ -1,3 +1,4 @@
+import { prose } from "../typography"
 import { useState } from "react"
 import { Head, Loading } from "../components/Layout"
 import { coins, useData, useMe } from "../api/client"
@@ -61,7 +62,7 @@ export function LeaderboardPage() {
         </div>
         {q.data && (
           <span className="board-office">
-            {office && office + " · "}Участников — {total}
+            {office && prose(office) + " · "}Участников — {total}
           </span>
         )}
       </div>

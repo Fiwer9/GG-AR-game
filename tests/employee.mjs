@@ -74,14 +74,17 @@ try {
   await c(".goal-toggle")
   await p.waitForSelector('.goal-toggle[aria-pressed="true"]')
   await p.route("**/game-points", r => r.fulfill({ json: [
+    {id: 1, name: "Кофе-поинт - холл", status: "assigned", available: true, assignment_id: 8},
     {id: 4, name: "Библиотека", status: "unavailable", available: false, assignment_id: null},
     {id: 3, name: "Переговорная", status: "completed", available: false, assignment_id: 7},
   ] }))
   await go("/")
   await see("Альфа-лис")
-  await see("Проверить QR")
+  await p.locator(".tabbar a[href='/leaderboard']").waitFor()
   assert.equal(await p.locator(".point a[href='/scan/4']").count(), 1)
   assert.equal(await p.locator(".point a[href='/ar/7']").count(), 1)
+  await see("Кофе-поинт — холл")
+  assert.equal(await p.locator(".point a[href='/scan/1']").count(),1)
   await p.unroute("**/game-points")
   assert.equal(await p.locator('nav a[href="/activity"]').count(), 0)
   await c('.home-page .card-head a[href="/activity"]')
@@ -155,6 +158,14 @@ try {
   await qr("point-2")
   await go("/scan/2")
   await t("Начать с камерой")
+  const firstAnswer = p.waitForRequest("**/answers")
+  await c(".scene-options .response")
+  await t("Ответить")
+  assert.ok((await firstAnswer).headers()["idempotency-key"])
+  await see("Неверно, попробуйте ещё раз")
+  assert.equal(await p.locator(".answer-review .response").count(),1)
+  await t("Попробовать ещё раз")
+  await see("Последняя попытка")
   for (const [i, x] of ["В профиле", "Сканировать офисный QR", "Три"].entries()) {
     await p.locator(".response").filter({ hasText: x }).click()
     await t("Ответить")
@@ -166,6 +177,7 @@ try {
     } else await t(i === 2 ? "Итоги задания" : "Следующий вопрос")
   }
   await see("Задание завершено")
+  await p.waitForFunction(() => document.querySelector("video")?.readyState >= 2)
   assert.equal((await state()).awards[2], 20)
   await go("/achievements")
   await p.locator(".product-card").filter({ hasText: "Термокружка" }).locator(".btn").click()
@@ -187,6 +199,10 @@ try {
   await p.waitForTimeout(300)
   await t("Сканировать снова")
   await t("Продолжить")
+  await c(".scene-top a")
+  await c(".resume-route")
+  await t("Продолжить")
+  await see("Этап 3 из 3")
   await qr("point-1")
   await t("Сканировать этап")
   await see("Задание завершено")
@@ -196,6 +212,17 @@ try {
 
   await see("Задание завершено")
   assert.equal((await state()).balance, 700)
+  await qr("point-1")
+  await go("/scan/1")
+  await t("Начать с камерой")
+  for (let attempt=0;attempt<2;attempt++) {
+    await c(".scene-options .response")
+    await t("Ответить")
+    await t(attempt===0 ? "Попробовать ещё раз" : "Итоги задания")
+  }
+  await see("Задание не выполнено")
+  await p.waitForFunction(() => document.querySelector("video")?.readyState >= 2)
+  assert.equal((await state()).balance,700)
   await go("/shop-wheel")
   await c(".wheel-spin")
   await p.waitForSelector(".wheel-result")

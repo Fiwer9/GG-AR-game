@@ -1,3 +1,4 @@
+import { prose } from "../typography"
 import { categories } from "../categories"
 import { feature } from "../api/client"
 export type Row = Record<string, unknown>
@@ -524,7 +525,7 @@ export function display(v: unknown): string {
   }
   if (typeof v === "string" && /^\d{4}-\d\d-\d\dT/.test(v) && Number.isFinite(Date.parse(v)))
     return new Date(v).toLocaleString("ru-RU")
-  return Object.hasOwn(labels, String(v)) ? labels[String(v)] : String(v)
+  return Object.hasOwn(labels, String(v)) ? labels[String(v)] : prose(String(v))
 }
 export const iso = (offset = 0) => {
   const d = new Date()
