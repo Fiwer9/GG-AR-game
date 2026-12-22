@@ -293,7 +293,7 @@ function HistoryList({ kind }: { kind: string }) {
       {result.data?.items.map((i) => {
         if ("reason" in i)
           return (
-            <p key={i.id}>
+            <p key={i.id} className="coin-entry">
               <span>
                 {prose(i.reason)}
                 <br />

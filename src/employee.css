@@ -1101,3 +1101,10 @@ dialog.wardrobe {
 .resume-route { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:14px; margin:12px 0; background:#fff1ef; border-radius:16px }
 .resume-route small { display:block; margin-top:5px; color:var(--muted) }
 .resume-route b { color:#bf2115; font-size:14px }
+
+.ledger .coin-entry > span { min-width: 0; }
+.ledger .coin-entry > b {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

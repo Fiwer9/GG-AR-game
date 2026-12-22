@@ -19,6 +19,7 @@ const links = [
   ["/", "Главная", IconHome],
   ["/shop", "Магазин", IconBag],
   ["/scan", "Сканировать QR", IconQr],
+  ["/leaderboard", "Таблица лидеров", IconTrophy],
   ["/profile", "Профиль", IconUser],
 ] as const
 export function Spinner() {
@@ -127,7 +128,7 @@ export function Layout() {
   function navigation(mobile: boolean) {
     return (
       <nav aria-label="Разделы" className={mobile ? "tabbar" : "side-nav"}>
-        {links.map(([to, label, Icon]) => (
+        {links.filter(([to]) => to !== "/leaderboard" || feature("ranking")).map(([to, label, Icon]) => (
           <NavLink
             key={to}
             to={to}
@@ -143,15 +144,9 @@ export function Layout() {
             }}
           >
             <Icon />
-            <span>{label}</span>
+            <span>{mobile && to === "/leaderboard" ? "Лидеры" : label}</span>
           </NavLink>
         ))}
-        {feature("ranking") && (
-          <NavLink className={mobile ? "tab" : "nav-link"} to="/leaderboard">
-            <IconTrophy aria-hidden="true" />
-            <span>{mobile ? "Лидеры" : "Таблица лидеров"}</span>
-          </NavLink>
-        )}
         {!mobile && ["manager", "admin"].includes(m.role) && (
           <NavLink className="nav-link" to="/admin">
             <IconPanel aria-hidden="true" />

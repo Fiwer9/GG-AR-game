@@ -265,6 +265,10 @@ try {
   assert.equal(await panel.locator("[name=end]").inputValue(), "17:30")
   await p.keyboard.press("Escape")
   console.log("Notifications and reminders ok")
+  for (const nav of [".tabbar", ".side-nav"]) {
+    const paths = await p.locator(nav + " a").evaluateAll(links => links.map(a => a.pathname))
+    assert.deepEqual(paths.slice(-2), ["/leaderboard", "/profile"])
+  }
   for (const [path, selector] of [
     ["/", ".goal"],
     ["/shop", ".goal-toggle"],
@@ -287,6 +291,11 @@ try {
     ]) {
       await p.setViewportSize({ width, height })
       await p.waitForTimeout(75)
+      if (path === "/activity") {
+        const amount = p.locator(".coin-entry > b").first()
+        await amount.waitFor()
+        assert.equal(await amount.evaluate(el => getComputedStyle(el).whiteSpace), "nowrap")
+      }
       const extra = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       if (extra > 1) errors.push(path + " " + width + " overflow " + extra)
     }
