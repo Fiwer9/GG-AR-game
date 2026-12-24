@@ -280,11 +280,20 @@ try {
     ["/leaderboard", ".podium"],
     ["/my-avatar", ".face"],
   ]) {
+    if (path === "/activity") {
+      await p.route("**/me/attendance", r => r.fulfill({ json: { weeks: [
+        {week_start:"2026-12-21", status:"completed", charged:12000}
+      ] }}))
+      await p.route("**/me/game-activity?*", r => r.fulfill({json:{total:3,items:[0,10,1234567].map((coins_awarded, assignment_id)=>({
+        assignment_id, coins_awarded, task_title:"Корпоративная культура и знакомство с офисом",status:"completed",assigned_at:new Date().toISOString()
+      }))}}))
+    }
     await go(path)
     await p.waitForSelector(selector)
     await p.waitForTimeout(260)
     for (const [width, height] of [
       [320, 568],
+      [360, 800],
       [390, 844],
       [768, 1024],
       [1440, 900],
@@ -292,9 +301,20 @@ try {
       await p.setViewportSize({ width, height })
       await p.waitForTimeout(75)
       if (path === "/activity") {
-        const amount = p.locator(".coin-entry > b").first()
-        await amount.waitFor()
-        assert.equal(await amount.evaluate(el => getComputedStyle(el).whiteSpace), "nowrap")
+        for (const name of ["Коины","Задания","Недели"]) {
+          await p.getByRole("button", {name, exact:true}).click()
+          const amounts = p.locator(".coin-entry > b")
+          await amounts.first().waitFor()
+          if (name === "Задания") assert.equal(await amounts.count(), 3)
+          assert.ok(await amounts.evaluateAll(nodes => nodes.every(el => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            const lines = new Set(Array.from(range.getClientRects(), rect => rect.top))
+            const row = el.parentElement.getBoundingClientRect()
+            const box = el.getBoundingClientRect()
+            return lines.size === 1 && box.right <= row.right + 1 && box.left >= row.left
+          })), name + " " + width)
+        }
       }
       const extra = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       if (extra > 1) errors.push(path + " " + width + " overflow " + extra)

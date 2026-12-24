@@ -327,13 +327,13 @@ function HistoryList({ kind }: { kind: string }) {
             </p>
           )
         return (
-          <p key={i.assignment_id}>
+          <p key={i.assignment_id} className="coin-entry">
             <span>
               {i.task_title} · {labels[i.status] || i.status}
               <br />
               {date(i.assigned_at, zone)}
             </span>
-            <b>+{i.coins_awarded}</b>
+            <b>+{coins(i.coins_awarded)}</b>
           </p>
         )
       })}
@@ -357,8 +357,8 @@ function Weeks() {
       <Loading query={q} />
       {q.data?.weeks.length === 0 && <p>Записей пока нет</p>}
       {q.data?.weeks.map((w) => (
-        <p key={w.week_start}>
-          {w.week_start} · {labels[w.status] || w.status}
+        <p key={w.week_start} className="coin-entry">
+          <span>{w.week_start} · {labels[w.status] || w.status}</span>
           <b>
             {w.refunded_at ? "Возврат " : "Списано "}
             {w.charged}
