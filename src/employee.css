@@ -1109,3 +1109,15 @@ dialog.wardrobe {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+.ledger .visit-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(9rem);
+  align-items: start;
+}
+.ledger .visit-entry > b {
+  text-align: right;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}

@@ -313,7 +313,7 @@ function HistoryList({ kind }: { kind: string }) {
           )
         if ("office" in i)
           return (
-            <p key={i.id}>
+            <p key={i.id} className="visit-entry">
               <span>
                 {i.office.name}
                 <br />

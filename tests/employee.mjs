@@ -281,6 +281,13 @@ try {
     ["/my-avatar", ".face"],
   ]) {
     if (path === "/activity") {
+      await p.route("**/me/office-visits?*", r => r.fulfill({ json: {
+        total: 3, items: ["open", "missing_exit", "closed"].map((status, id) => ({
+          id, status, office: {name: "Москва — главный офис", timezone: "Europe/Moscow"},
+          check_in_at: "2026-12-19T15:00:00Z",
+          check_out_at: id === 2 ? "2026-12-19T15:05:00Z" : null
+        }))
+      }}))
       await p.route("**/me/attendance", r => r.fulfill({ json: { weeks: [
         {week_start:"2026-12-21", status:"completed", charged:12000}
       ] }}))
@@ -301,6 +308,17 @@ try {
       await p.setViewportSize({ width, height })
       await p.waitForTimeout(75)
       if (path === "/activity") {
+        await p.locator(".ledger .tab-btn").filter({hasText:"Посещения"}).click()
+        const statuses = p.locator(".visit-entry > b")
+        await statuses.first().waitFor()
+        const lines = await statuses.evaluateAll(nodes => nodes.map(el => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const right = el.parentElement.getBoundingClientRect().right
+          const rects = Array.from(range.getClientRects())
+          return rects.every(rect => Math.abs(rect.right - right) < 1) ? rects.length : -1
+        }))
+        assert.deepEqual(lines, [1, 2, 1], "Visit statuses at " + width)
         for (const name of ["Коины","Задания","Недели"]) {
           await p.getByRole("button", {name, exact:true}).click()
           const amounts = p.locator(".coin-entry > b")
