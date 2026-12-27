@@ -4,12 +4,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.dependencies import CurrentUser, DbSession
 from app.core.errors import AppError
-from app.models import CoinTransaction, EmployeeWorkday, TaskAssignment, TaskCompletion, User, Wallet
+from app.models import CoinTransaction, TaskAssignment, TaskCompletion, User, Wallet
 from app.services import attendance_metrics
 from app.utils.time import day_bounds
 
@@ -45,14 +45,10 @@ def leaderboard(user: CurrentUser, db: DbSession, response: Response,
     start, end, timezone = attendance_metrics.period(db, user, period)
     if period == "three_years":
         start = three_year_start(end)
-    allowed_ids = settings.leaderboard_participant_ids
     users = list(db.scalars(select(User).where(
-        User.office_id == user.office_id, User.is_active, User.id.in_(allowed_ids),
-        (User.role == "employee") | ((User.role == "manager") & exists(
-            select(EmployeeWorkday.id).where(EmployeeWorkday.user_id == User.id)
-        )),
+        User.office_id == user.office_id, User.is_active,
     )))
-    attendance = attendance_metrics.attendance_batch(db, users, start, end, timezone)
+    attendance = attendance_metrics.attendance_batch(db, users, start, end, timezone, include_today=True)
     eligible = [u for u in users if attendance[u.id]["eligible_days"]]
     if not eligible:
         return Leaderboard(items=[])

@@ -115,7 +115,7 @@ def statistics(db: Session, user: User, period: str = "all", *, dates=None) -> d
     db.commit()
     return {
         "date_from": start, "date_to": end,
-        **attendance_metrics.attendance(db, user, start, end, timezone),
+        **attendance_metrics.attendance(db, user, start, end, timezone, include_today=True),
         "missed_weeks": sum(w.status == "missed" for w in weeks),
         "penalty_coins": sum(w.charged for w in weeks),
         "refunded_coins": (db.scalar(select(func.coalesce(func.sum(CoinTransaction.amount), 0)).where(

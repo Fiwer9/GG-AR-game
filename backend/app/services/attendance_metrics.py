@@ -18,11 +18,12 @@ def period(db, user, name):
     return start, today, timezone
 
 
-def attendance_batch(db, users, start, end, timezone):
+def attendance_batch(db, users, start, end, timezone, *, include_today=False):
     if not users:
         return {}
     ids = [user.id for user in users]
-    last = min(end, local_date(utcnow(), timezone) - timedelta(days=1))
+    today = local_date(utcnow(), timezone)
+    last = min(end, today if include_today else today - timedelta(days=1))
     workdays = defaultdict(dict)
     visits = defaultdict(set)
     if start <= last:
@@ -50,5 +51,5 @@ def attendance_batch(db, users, start, end, timezone):
     return results
 
 
-def attendance(db, user, start, end, timezone):
-    return attendance_batch(db, [user], start, end, timezone)[user.id]
+def attendance(db, user, start, end, timezone, *, include_today=False):
+    return attendance_batch(db, [user], start, end, timezone, include_today=include_today)[user.id]
